@@ -1,4 +1,4 @@
-# Render Blueprint for the WitLab API + PostgreSQL database.
+# Render Blueprint for the WitLab API with an external PostgreSQL database.
 # Create the service from this file in the Render dashboard, or run:
 #   render blueprint launch
 services:
@@ -8,9 +8,8 @@ services:
     region: oregon
     plan: free
     rootDir: .
-    buildCommand: npm install && npm run build --workspace @witlab/contracts && npm run build --workspace @witlab/api
-    preDeployCommand: npm run migrate --workspace @witlab/api
-    startCommand: npm run start --workspace @witlab/api
+    buildCommand: npm install --include=dev && npm run build --workspace @witlab/contracts && npm run build --workspace @witlab/api
+    startCommand: npm run migrate --workspace @witlab/api && npm run start --workspace @witlab/api
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
@@ -25,18 +24,10 @@ services:
         # Replace with your Vercel URL, e.g. https://witlab.vercel.app
         value: https://witlab.vercel.app
       - key: DATABASE_URL
-        fromDatabase:
-          name: witlab-db
-          property: connectionString
+        sync: false
       - key: AI_API_KEY
         sync: false
       - key: AI_BASE_URL
         value: https://api.groq.com/openai/v1
       - key: AI_MODEL
         value: openai/gpt-oss-120b
-
-databases:
-  - name: witlab-db
-    plan: free
-    databaseName: witlab
-    user: witlab
