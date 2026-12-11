@@ -29,6 +29,7 @@ export const generateCardsSchema = z.object({
   style: generationStyleSchema.default("recall"),
   scope: generationScopeSchema.default({ type: "all" }),
   maxCards: z.number().int().min(1).max(GENERATION_MAX_CARDS).default(GENERATION_DEFAULT_CARDS),
+  targetDeckId: idSchema.optional(),
 }).strict();
 
 export const generationJobStatusSchema = z.enum(["running", "succeeded", "failed"]);

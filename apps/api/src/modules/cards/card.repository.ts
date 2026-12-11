@@ -4,7 +4,7 @@ import type { Queryable } from "../../db/types.js";
 type Json = Record<string, unknown>;
 
 const CARD_COLUMNS = `c.id, c.status, c.origin, c.card_type, c.learning_mode, c.prompt, c.answer, c.answer_spec, c.rubric,
-  c.explanation, c.revision, c.approved_at, c.created_at, c.updated_at`;
+  c.explanation, c.revision, c.approved_at, c.target_deck_id, c.created_at, c.updated_at`;
 
 interface CardRow {
   id: string;
@@ -19,6 +19,7 @@ interface CardRow {
   explanation: string | null;
   revision: number;
   approved_at: Date | null;
+  target_deck_id: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -87,6 +88,7 @@ async function hydrate(db: Queryable, userId: string, rows: CardRow[]): Promise<
     rubric: row.rubric,
     revision: row.revision,
     approvedAt: row.approved_at ? row.approved_at.toISOString() : null,
+    targetDeckId: row.target_deck_id,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
     sourceRefs: refs.get(row.id) ?? [],
@@ -103,12 +105,13 @@ export interface NewCard {
   explanation: string | null;
   answerSpec: Json | null;
   rubric: Json | null;
+  targetDeckId?: string | null;
 }
 
 export async function insertCard(db: Queryable, userId: string, card: NewCard): Promise<string> {
   const result = await db.query<{ id: string }>(
-    `INSERT INTO cards (user_id, status, origin, card_type, learning_mode, prompt, answer, answer_spec, rubric, explanation, approved_at)
-     VALUES ($1, $2::text, $3, $4, $10, $5, $6, $7::jsonb, $8::jsonb, $9,
+    `INSERT INTO cards (user_id, status, origin, card_type, learning_mode, prompt, answer, answer_spec, rubric, explanation, target_deck_id, approved_at)
+     VALUES ($1, $2::text, $3, $4, $10, $5, $6, $7::jsonb, $8::jsonb, $9, $11,
              CASE WHEN $2::text = 'approved' THEN now() ELSE NULL END)
      RETURNING id`,
     [
@@ -122,6 +125,7 @@ export async function insertCard(db: Queryable, userId: string, card: NewCard): 
       json(card.rubric),
       card.explanation,
       card.learningMode ?? null,
+      card.targetDeckId ?? null,
     ],
   );
   return result.rows[0]!.id;
@@ -183,6 +187,7 @@ export interface LockedCard {
   rubric: Json | null;
   explanation: string | null;
   revision: number;
+  targetDeckId: string | null;
 }
 
 /** Reads a card the user owns and locks the row until the transaction ends, so concurrent edits cannot interleave. */
@@ -204,7 +209,19 @@ export async function lockCard(db: Queryable, userId: string, id: string): Promi
     rubric: row.rubric,
     explanation: row.explanation,
     revision: row.revision,
+    targetDeckId: row.target_deck_id,
   };
+}
+
+export async function targetDeckIds(db: Queryable, userId: string, ids: string[]): Promise<string[]> {
+  const result = await db.query<{ target_deck_id: string }>(
+    `SELECT DISTINCT target_deck_id
+     FROM cards
+     WHERE user_id = $1 AND id = ANY($2::uuid[]) AND target_deck_id IS NOT NULL
+     ORDER BY target_deck_id`,
+    [userId, ids],
+  );
+  return result.rows.map((row) => row.target_deck_id);
 }
 
 /** Status of a card the user owns, locked FOR SHARE so it cannot change while we add it to a deck. */
@@ -297,6 +314,7 @@ export async function setCardStatus(
     `UPDATE cards
      SET status = $3::text,
          approved_at = CASE WHEN $3::text = 'approved' THEN now() ELSE NULL END,
+         target_deck_id = NULL,
          updated_at = now()
      WHERE id = $1 AND user_id = $2`,
     [id, userId, status],

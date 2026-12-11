@@ -80,7 +80,8 @@ describe("generation: success path", () => {
     // The prompt sent to the AI contained the source text and the requested count, and no secrets.
     expect(provider.calls[0]!.user).toContain("up to 5 flashcards");
     expect(provider.calls[0]!.user).toContain("An availability zone is an isolated location");
-    // Listed as drafts, and not studyable or in any deck.
+    // Drafts have a persistent intended deck, but are not studyable until approval.
+    expect(body.cards[0]!.targetDeckId).toBeTruthy();
     const drafts = (await asUser(app, userA).get("/api/cards?status=draft")).body.items;
     expect(drafts.length).toBeGreaterThanOrEqual(2);
     const jobs = (await asUser(app, userA).get(`/api/sources/${sourceId}/generations`)).body.items;
@@ -95,8 +96,27 @@ describe("generation: success path", () => {
     const attempt = await asUser(app, userA).post(`/api/decks/${deck.id}/cards`).send({ cardId: gen.cards[0].id });
     expect(attempt.status).toBe(409);
     expect(attempt.body.error.code).toBe("card_not_approved");
-    expect((await asUser(app, userA).post(`/api/cards/${gen.cards[0].id}/approve`)).status).toBe(200);
-    expect((await asUser(app, userA).post(`/api/decks/${deck.id}/cards`).send({ cardId: gen.cards[0].id })).status).toBe(201);
+    const approved = await asUser(app, userA).post(`/api/cards/${gen.cards[0].id}/approve`);
+    expect(approved.status).toBe(200);
+    const intendedDeck = approved.body.targetDeckId;
+    expect((await asUser(app, userA).get(`/api/decks/${intendedDeck}`)).body.cards.map((c: { id: string }) => c.id)).toContain(gen.cards[0].id);
+  });
+
+  it("deduplicates prompts against cards from other sources in the same target deck", async () => {
+    const app = appWith(new StubProvider(() => ({ cards: [card()] })));
+    const firstSource = await newTextSource(app, userA);
+    const secondSource = await newTextSource(app, userA, TEXT);
+    const targetDeckId = (await asUser(app, userA).post("/api/decks").send({ title: "Shared deck" })).body.id as string;
+    const first = await asUser(app, userA)
+      .post(`/api/sources/${firstSource}/generate`)
+      .send({ targetDeckId });
+    expect(first.status).toBe(201);
+    const second = await asUser(app, userA)
+      .post(`/api/sources/${secondSource}/generate`)
+      .send({ targetDeckId });
+    expect(second.status).toBe(201);
+    expect(second.body.job.draftsCreated).toBe(0);
+    expect(second.body.job.discarded[0].reason).toMatch(/Duplicate/);
   });
 
   it("generates from a PDF page range and records the page", async () => {

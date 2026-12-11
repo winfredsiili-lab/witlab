@@ -48,6 +48,8 @@ export const api = {
   getDeck: (id: string) => request("GET", `/api/decks/${id}`, deckDetailSchema),
   createDeck: (body: { title: string; description?: string | null }) =>
     request("POST", "/api/decks", deckDetailSchema, { body }),
+  updateDeck: (id: string, body: { title?: string; description?: string | null }) =>
+    request("PATCH", `/api/decks/${id}`, deckDetailSchema, { body }),
   deleteDeck: (id: string) => request("DELETE", `/api/decks/${id}`, null),
   addCardToDeck: (deckId: string, cardId: string) =>
     request("POST", `/api/decks/${deckId}/cards`, deckDetailSchema, { body: { cardId } }),
@@ -83,8 +85,10 @@ export const api = {
   sourcePages: (id: string) => request("GET", `/api/sources/${id}/pages`, pdfPagesSchema),
   deleteSource: (id: string) => request("DELETE", `/api/sources/${id}`, null),
   sourceSections: (id: string) => request("GET", `/api/sources/${id}/sections`, sourceSectionsSchema),
-  generateCards: (id: string, scope: GenerationScope, maxCards: number, style: GenerationStyle = "recall") =>
-    request("POST", `/api/sources/${id}/generate`, generateCardsResponseSchema, { body: { scope, maxCards, style } }),
+  generateCards: (id: string, scope: GenerationScope, maxCards: number, style: GenerationStyle, targetDeckId?: string) =>
+    request("POST", `/api/sources/${id}/generate`, generateCardsResponseSchema, {
+      body: { scope, maxCards, style, ...(targetDeckId ? { targetDeckId } : {}) },
+    }),
   generations: (id: string) =>
     request("GET", `/api/sources/${id}/generations`, z.object({ items: z.array(generationJobSchema) })),
 

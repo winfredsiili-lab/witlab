@@ -31,11 +31,13 @@ export async function createCardInTransaction(
   userId: string,
   input: CreateCardInput,
   origin: CardOrigin,
+  targetDeckId?: string,
 ): Promise<Card> {
   const refs = input.sourceRefs ?? [];
   if (origin === "ai_generated" && refs.length === 0) {
     throw new HttpError(400, "provenance_required", "AI-generated cards must reference at least one source passage.");
   }
+  if (targetDeckId && !(await decks.lockDeck(tx, userId, targetDeckId))) throw notFoundError("Deck");
 
   const titles = await sources.findOwnedSourceTitles(tx, userId, [...new Set(refs.map((r) => r.sourceId))]);
   const missing = refs.find((r) => !titles.has(r.sourceId));
@@ -55,6 +57,7 @@ export async function createCardInTransaction(
     explanation: input.explanation ?? null,
     answerSpec: input.answerSpec ?? null,
     rubric: input.rubric ?? null,
+    targetDeckId: origin === "ai_generated" ? targetDeckId ?? null : null,
   });
 
   await cards.insertSourceRefs(
@@ -87,8 +90,17 @@ export function createCardService(pool: pg.Pool) {
     cardIds: string[],
     deckId?: string,
   ): Promise<BulkReviewResult> {
+    let destinationDeckId = deckId;
+    if (action === "approve") {
+      const targets = await cards.targetDeckIds(pool, userId, cardIds);
+      if (!deckId && targets.length > 1) {
+        throw new HttpError(409, "mixed_target_decks", "Select drafts for one deck at a time.");
+      }
+      destinationDeckId ??= targets[0];
+    }
+
     return withTransaction(pool, async (tx) => {
-      if (deckId && !(await decks.lockDeck(tx, userId, deckId))) throw notFoundError("Deck");
+      if (destinationDeckId && !(await decks.lockDeck(tx, userId, destinationDeckId))) throw notFoundError("Deck");
 
       for (const id of [...cardIds].sort()) {
         const current = await cards.lockCard(tx, userId, id);
@@ -99,24 +111,33 @@ export function createCardService(pool: pg.Pool) {
         }
       }
 
+      if (action === "approve" && !destinationDeckId) {
+        throw new HttpError(400, "deck_required", "Choose a deck before approving cards.");
+      }
+
       const target = action === "approve" ? "approved" : "rejected";
       for (const id of cardIds) await cards.setCardStatus(tx, userId, id, target);
 
-      if (deckId) {
-        for (const id of cardIds) await decks.appendCard(tx, userId, deckId, id);
-        await decks.touchDeck(tx, userId, deckId);
+      if (destinationDeckId) {
+        for (const id of cardIds) await decks.appendCard(tx, userId, destinationDeckId, id);
+        await decks.touchDeck(tx, userId, destinationDeckId);
       }
 
       const result: Card[] = [];
       for (const id of cardIds) result.push((await cards.findCard(tx, userId, id))!);
-      return { action, cards: result, addedToDeckId: deckId ?? null };
+      return { action, cards: result, addedToDeckId: destinationDeckId ?? null };
     });
   }
 
   return {
     /** Creates one card in its own transaction. See createCardInTransaction. */
-    async create(userId: string, input: CreateCardInput, origin: CardOrigin = "manual"): Promise<Card> {
-      return withTransaction(pool, (tx) => createCardInTransaction(tx, userId, input, origin));
+    async create(
+      userId: string,
+      input: CreateCardInput,
+      origin: CardOrigin = "manual",
+      targetDeckId?: string,
+    ): Promise<Card> {
+      return withTransaction(pool, (tx) => createCardInTransaction(tx, userId, input, origin, targetDeckId));
     },
 
     list(userId: string, query: ListCardsQuery): Promise<CardListPage> {

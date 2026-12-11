@@ -132,3 +132,20 @@ export async function existingPromptsForSource(db: Queryable, userId: string, so
   );
   return r.rows.map((x) => x.prompt);
 }
+
+/** Prompts already in, or being generated for, this deck. Caller locks the deck before reading. */
+export async function existingPromptsForDeck(db: Queryable, userId: string, deckId: string): Promise<string[]> {
+  const r = await db.query<{ prompt: string }>(
+    `SELECT c.prompt FROM cards c
+      WHERE c.user_id = $1 AND c.status <> 'rejected'
+        AND (
+          c.target_deck_id = $2
+          OR EXISTS (
+            SELECT 1 FROM deck_cards dc
+            WHERE dc.user_id = c.user_id AND dc.deck_id = $2 AND dc.card_id = c.id
+          )
+        )`,
+    [userId, deckId],
+  );
+  return r.rows.map((x) => x.prompt);
+}

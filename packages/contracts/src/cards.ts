@@ -254,6 +254,8 @@ export const cardSchema = z.object({
   /** Increases when the evaluated content (prompt, answer, answerSpec, rubric) of an approved card changes. */
   revision: z.number().int().min(1),
   approvedAt: timestampSchema.nullable(),
+  /** Deck the learner intends these drafts for; cleared when approved or rejected. */
+  targetDeckId: idSchema.nullable(),
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
   sourceRefs: z.array(sourceRefSchema),

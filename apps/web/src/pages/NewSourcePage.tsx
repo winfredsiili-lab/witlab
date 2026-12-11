@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { ErrorMessage } from "../components/feedback/Feedback";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Field, Select, TextArea, TextInput } from "../components/ui/Field";
-import { ensureDeckByTitle } from "../features/decks/autoDeck";
 import { planChunks } from "../features/decks/planChunks";
 import { useAsync } from "../hooks/useAsync";
 import type { GenerationStyle } from "@witlab/contracts";
@@ -15,6 +14,7 @@ const MAX_PDF_BYTES = 15 * 1024 * 1024;
 
 export function NewSourcePage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [kind, setKind] = useState<"text" | "pdf">("text");
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
@@ -22,10 +22,13 @@ export function NewSourcePage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [savedSource, setSavedSource] = useState<string | null>(null);
+  const [savedDeck, setSavedDeck] = useState<string | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
   const me = useAsync(() => api.me(), []);
+  const decks = useAsync(() => api.listDecks(), []);
   const aiReady = me.data?.aiUsage.configured ?? false;
   const [generate, setGenerate] = useState(true);
+  const [targetDeck, setTargetDeck] = useState(params.get("deckId") ?? "new");
   const [deckTitle, setDeckTitle] = useState("");
   const [style, setStyle] = useState<GenerationStyle>("recall");
   const [count, setCount] = useState("10");
@@ -37,7 +40,9 @@ export function NewSourcePage() {
     setError(null);
     setBusy(true);
     setSavedSource(null);
+    setSavedDeck(null);
     let sourceId: string | null = null;
+    let targetDeckId: string | null = null;
     try {
       let sourceTitle = title.trim();
       let warnings: unknown;
@@ -63,8 +68,8 @@ export function NewSourcePage() {
         navigate(`/sources/${sourceId}`, { state: { warnings } });
         return;
       }
+      if (targetDeck !== "new") targetDeckId = targetDeck;
       setProgress("Writing cards from your source… this can take a little while.");
-      // A deck is only created once cards exist, so a failed AI call leaves no empty deck behind.
       const pageLengths = pdf ? (await api.sourcePages(sourceId)).items.map((p) => p.charLength) : null;
       const scopes = planChunks(length, pageLengths);
       const perChunk = Math.max(1, Math.ceil(Number(count) / scopes.length));
@@ -73,25 +78,31 @@ export function NewSourcePage() {
       for (const [i, scope] of scopes.entries()) {
         if (scopes.length > 1) setProgress(`Writing cards from your source… part ${i + 1} of ${scopes.length}.`);
         try {
-          made.cards.push(...(await api.generateCards(sourceId, scope, perChunk, style)).cards);
+          const result = await api.generateCards(sourceId, scope, perChunk, style, targetDeckId ?? undefined);
+          made.cards.push(...result.cards);
+          targetDeckId ??= result.cards[0]?.targetDeckId ?? null;
         } catch (err) {
           lastError = err; // keep what the other parts produced
         }
       }
       if (made.cards.length === 0 && lastError) throw lastError;
       if (made.cards.length === 0) throw new Error("The AI did not find anything it could safely turn into cards. Try a longer or clearer source.");
+      targetDeckId ??= made.cards[0]?.targetDeckId ?? null;
+      if (!targetDeckId) throw new Error("Generated cards were not assigned to a deck. Please retry or select a deck.");
+      if (targetDeck === "new" && deckTitle.trim()) {
+        await api.updateDeck(targetDeckId, { title: deckTitle.trim().slice(0, 120) });
+      }
       if (skipReview) {
         setProgress("Adding the cards to your deck…");
-        const decks = (await api.listDecks()).items.map((d) => ({ id: d.id, title: d.title }));
-        const deckId = await ensureDeckByTitle(deckTitle.trim() || sourceTitle, decks);
-        await api.bulkReview("approve", made.cards.map((c) => c.id), deckId);
-        navigate(`/decks/${deckId}`);
+        await api.bulkReview("approve", made.cards.map((c) => c.id), targetDeckId);
+        navigate(`/decks/${targetDeckId}`);
       } else {
-        navigate(`/review?sourceId=${sourceId}`);
+        navigate(`/review?sourceId=${sourceId}&deckId=${targetDeckId}`);
       }
     } catch (err) {
       setError(messageOf(err) + (sourceId ? " Your source was saved, so nothing is lost." : ""));
       if (sourceId) setSavedSource(sourceId);
+      if (targetDeckId) setSavedDeck(targetDeckId);
       setBusy(false);
       setProgress(null);
     }
@@ -142,7 +153,13 @@ export function NewSourcePage() {
               </label>
               {generate && (
                 <>
-                  <TextInput label="Deck name (optional, defaults to the source title)" value={deckTitle} onChange={(e) => setDeckTitle(e.target.value)} maxLength={120} />
+                  <Select label="Put these cards in" value={targetDeck} onChange={(e) => setTargetDeck(e.target.value)}>
+                    <option value="new">Create a new deck</option>
+                    {decks.data?.items.map((deck) => <option key={deck.id} value={deck.id}>{deck.title}</option>)}
+                  </Select>
+                  {targetDeck === "new" && (
+                    <TextInput label="Deck name (optional, defaults to the source title)" value={deckTitle} onChange={(e) => setDeckTitle(e.target.value)} maxLength={120} />
+                  )}
                   <div className="row">
                     <Select label="Kind of cards" value={style} onChange={(e) => setStyle(e.target.value as GenerationStyle)}>
                       <option value="recall">Recall: terms, facts, numbers, choices</option>
@@ -163,10 +180,11 @@ export function NewSourcePage() {
               )}
             </fieldset>
           ) : (
-            <p className="wl-muted">AI is not set up on this server, so this only saves the source. You can still write cards by hand in the Library.</p>
+            <p className="wl-muted">AI is not set up on this server, so this only saves the source. Configure AI to generate cards for a deck.</p>
           )}
           {error && <ErrorMessage>{error}</ErrorMessage>}
           {savedSource && <p><a href={`/sources/${savedSource}`}>Open the saved source</a></p>}
+          {savedDeck && <p><a href={`/decks/${savedDeck}`}>Open the deck</a></p>}
           {progress && <p role="status" className="wl-muted">{progress}</p>}
           <div>
             <Button type="submit" disabled={busy}>

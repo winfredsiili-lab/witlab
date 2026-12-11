@@ -11,6 +11,7 @@ import { withTransaction } from "../../db/types.js";
 import { HttpError, notFoundError } from "../../middleware/errorHandler.js";
 import { AiProviderError, aiHttpStatus, type AiProvider } from "../ai/provider.js";
 import { createCardInTransaction } from "../cards/card.service.js";
+import * as decks from "../decks/deck.repository.js";
 import * as sources from "../sources/source.repository.js";
 import {
   buildCandidate,
@@ -119,7 +120,7 @@ export function createGenerationService(
       const { segments, chars } = await resolveScope(userId, source, input.scope);
 
       // Reserve a slot (and enforce the limits) atomically, so concurrent requests cannot overshoot.
-      const jobId = await withTransaction(pool, async (tx) => {
+      const { jobId } = await withTransaction(pool, async (tx) => {
         await repo.lockGeneration(tx);
         const check = await repo.checkLimits(tx, userId, deps.limits);
         if (check === "in_progress") {
@@ -131,14 +132,20 @@ export function createGenerationService(
         if (check === "global_limit") {
           throw new HttpError(429, "generation_capacity_reached", "The shared AI allowance for today is used up. Try again later.");
         }
-        return repo.insertJob(tx, userId, {
-          sourceId,
-          scope: input.scope,
-          scopeChars: chars,
-          model: provider.model,
-          requestedCards: input.maxCards,
-        });
+        if (input.targetDeckId) {
+          if (!(await decks.findDeck(tx, userId, input.targetDeckId))) throw notFoundError("Deck");
+        }
+        return {
+          jobId: await repo.insertJob(tx, userId, {
+            sourceId,
+            scope: input.scope,
+            scopeChars: chars,
+            model: provider.model,
+            requestedCards: input.maxCards,
+          }),
+        };
       });
+      let targetDeckId = input.targetDeckId ?? null;
 
       const fail = async (code: string, message: string, candidatesReturned = 0): Promise<never> => {
         await repo.finishJobFailed(pool, jobId, { code, message, candidatesReturned });
@@ -174,19 +181,33 @@ export function createGenerationService(
         else discarded.push(result.discard);
       }
 
-      const existing = new Set((await repo.existingPromptsForSource(pool, userId, sourceId)).map(normalisePrompt));
-      const { kept, discards: duplicates } = dropDuplicates(built, existing);
-      discarded.push(...duplicates);
-      const toCreate = kept.slice(0, input.maxCards);
-      for (const extra of kept.slice(input.maxCards)) {
-        discarded.push({ prompt: extra.card.prompt, reason: "More cards than requested." });
-      }
-
       let cards: Card[];
       try {
         cards = await withTransaction(pool, async (tx) => {
+          if (targetDeckId && !(await decks.lockDeck(tx, userId, targetDeckId))) throw notFoundError("Deck");
+          const existing = new Set(
+            [
+              ...(await repo.existingPromptsForSource(tx, userId, sourceId)),
+              ...(targetDeckId ? await repo.existingPromptsForDeck(tx, userId, targetDeckId) : []),
+            ].map(normalisePrompt),
+          );
+          const { kept, discards: duplicates } = dropDuplicates(built, existing);
+          discarded.push(...duplicates);
+          const toCreate = kept.slice(0, input.maxCards);
+          for (const extra of kept.slice(input.maxCards)) {
+            discarded.push({ prompt: extra.card.prompt, reason: "More cards than requested." });
+          }
+
           const created: Card[] = [];
-          for (const item of toCreate) created.push(await createCardInTransaction(tx, userId, item.card, "ai_generated"));
+          if (toCreate.length > 0) {
+            if (!targetDeckId) {
+              const defaultTitle = source.title.trim().slice(0, 120) || "My cards";
+              targetDeckId = await decks.insertDeck(tx, userId, { title: defaultTitle, description: null });
+            }
+            for (const item of toCreate) {
+              created.push(await createCardInTransaction(tx, userId, item.card, "ai_generated", targetDeckId));
+            }
+          }
           await repo.finishJobSucceeded(tx, jobId, {
             candidatesReturned: returned.length,
             draftsCreated: created.length,
