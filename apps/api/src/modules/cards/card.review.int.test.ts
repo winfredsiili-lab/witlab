@@ -24,11 +24,12 @@ async function source(user: string) {
   return (await asUser(app, user).post("/api/sources").send({ title: "S", sourceType: "text", contentText: "Some source text for drafts." })).body.id as string;
 }
 /** AI drafts can only be created through the service, exactly as the generation service does. */
-async function draft(user: string, sourceId: string, prompt = `Q ${Math.random()}?`) {
+async function draft(user: string, sourceId: string, prompt = `Q ${Math.random()}?`, targetDeckId?: string) {
   return createCardService(pool).create(
     user,
     { cardType: "term_definition", prompt, answer: "A", sourceRefs: [{ sourceId, excerpt: "Some source text" }] } as never,
     "ai_generated",
+    targetDeckId,
   );
 }
 const deck = async (user: string) => (await asUser(app, user).post("/api/decks").send({ title: "D" })).body.id as string;
@@ -53,10 +54,16 @@ describe("approve with a deck", () => {
     expect(await deckCards(foreign)).toEqual([]);
   });
 
-  it("still works with no body, and rejects unknown body fields", async () => {
+  it("requires a deck when approving an untargeted draft, and rejects unknown body fields", async () => {
     const d = await draft(userA, await source(userA));
     expect((await asUser(app, userA).post(`/api/cards/${d.id}/approve`).send({ status: "approved", extra: 1 })).status).toBe(400);
-    expect((await asUser(app, userA).post(`/api/cards/${d.id}/approve`)).status).toBe(200);
+    expect((await asUser(app, userA).post(`/api/cards/${d.id}/approve`)).body.error.code).toBe("deck_required");
+    const deckId = await deck(userA);
+    const targeted = await draft(userA, await source(userA), undefined, deckId);
+    const approved = await asUser(app, userA).post(`/api/cards/${targeted.id}/approve`);
+    expect(approved.status).toBe(200);
+    expect(approved.body.targetDeckId).toBeNull();
+    expect(await deckCards(deckId)).toContain(targeted.id);
   });
 });
 
@@ -163,7 +170,7 @@ describe("review queue filters and editing before approval", () => {
   });
 
   it("edit a draft, then approve: the edit is kept, the revision is still 1, provenance intact", async () => {
-    const d = await draft(userA, await source(userA));
+    const d = await draft(userA, await source(userA), undefined, await deck(userA));
     const edited = await asUser(app, userA).patch(`/api/cards/${d.id}`).send({ prompt: "A better question?", explanation: "Because." });
     expect(edited.body).toMatchObject({ status: "draft", prompt: "A better question?", revision: 1 });
     const approved = (await asUser(app, userA).post(`/api/cards/${d.id}/approve`)).body;

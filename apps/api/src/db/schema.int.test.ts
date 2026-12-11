@@ -47,6 +47,7 @@ describe("migrations", () => {
     expect(applied).toEqual([]);
     const rows = await pool.query<{ version: string }>("SELECT version FROM schema_migrations ORDER BY version");
     expect(rows.rows.map((r) => r.version)).toContain("0001_init.sql");
+    expect(rows.rows.map((r) => r.version)).toContain("0009_deck_generation_targets.sql");
   });
 });
 

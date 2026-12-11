@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { GENERATION_MAX_SCOPE_CHARS, type Card as CardData, type GenerateCardsResponse, type GenerationScope, type GenerationStyle } from "@witlab/contracts";
 import { EmptyState, ErrorMessage, Loading } from "../components/feedback/Feedback";
 import { Button } from "../components/ui/Button";
@@ -43,7 +43,11 @@ function Draft({ card, onChanged }: { card: CardData; onChanged: () => void }) {
         {error && <ErrorMessage>{error}</ErrorMessage>}
       </div>
       <span className="row">
-        <Button disabled={busy} onClick={() => void decide("approve")}>Approve</Button>
+        {card.targetDeckId ? (
+          <Button disabled={busy} onClick={() => void decide("approve")}>Approve</Button>
+        ) : (
+          <Link to="/review">Choose a deck to approve</Link>
+        )}
         <Button variant="danger" disabled={busy} onClick={() => void decide("reject")}>Reject</Button>
       </span>
     </li>
@@ -53,6 +57,7 @@ function Draft({ card, onChanged }: { card: CardData; onChanged: () => void }) {
 export function SourcePage() {
   const { sourceId = "" } = useParams();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const location = useLocation();
   const warnings = (location.state as { warnings?: string[] } | null)?.warnings ?? [];
 
@@ -60,8 +65,11 @@ export function SourcePage() {
   const sections = useAsync(() => api.sourceSections(sourceId), [sourceId]);
   const drafts = useAsync(() => api.listCards("draft"), [sourceId]);
   const jobs = useAsync(() => api.generations(sourceId), [sourceId]);
+  const decks = useAsync(() => api.listDecks(), []);
 
   const [mode, setMode] = useState<ScopeMode>("all");
+  const [targetDeck, setTargetDeck] = useState(params.get("deckId") ?? "new");
+  const [deckTitle, setDeckTitle] = useState("");
   const [sectionId, setSectionId] = useState("");
   const [from, setFrom] = useState("1");
   const [to, setTo] = useState("1");
@@ -75,6 +83,7 @@ export function SourcePage() {
   if (source.error) return <ErrorMessage>{source.error}</ErrorMessage>;
   const s = source.data;
   if (!s) return null;
+  const sourceTitle = s.title;
 
   const isPdf = s.sourceType === "pdf";
   const sectionItems = sections.data?.items ?? [];
@@ -94,10 +103,22 @@ export function SourcePage() {
     setError(null);
     setBusy(true);
     try {
-      const result = await api.generateCards(sourceId, buildScope(), Number(maxCards), style);
+      let destinationDeckId = targetDeck === "new" ? undefined : targetDeck;
+      const result = await api.generateCards(sourceId, buildScope(), Number(maxCards), style, destinationDeckId);
+      destinationDeckId ??= result.cards[0]?.targetDeckId ?? undefined;
       setLast(result);
       drafts.reload();
       jobs.reload();
+      if (destinationDeckId) {
+        if (targetDeck === "new") {
+          setTargetDeck(destinationDeckId);
+          setParams({ deckId: destinationDeckId }, { replace: true });
+          decks.reload();
+        }
+        if (targetDeck === "new" && deckTitle.trim()) {
+          await api.updateDeck(destinationDeckId, { title: deckTitle.trim().slice(0, 120) });
+        }
+      }
     } catch (err) {
       setError(messageOf(err));
       jobs.reload();
@@ -140,8 +161,15 @@ export function SourcePage() {
 
       {s.status === "ready" && (
         <Card>
-          <h2>Make cards from this source</h2>
+          <h2>Generate cards from this source</h2>
           <div className="stack">
+            <Select label="Put generated cards in" value={targetDeck} onChange={(e) => setTargetDeck(e.target.value)}>
+              <option value="new">Create a new deck</option>
+              {decks.data?.items.map((deck) => <option key={deck.id} value={deck.id}>{deck.title}</option>)}
+            </Select>
+            {targetDeck === "new" && (
+              <TextInput label="Deck title (defaults to the source title)" value={deckTitle} onChange={(e) => setDeckTitle(e.target.value)} maxLength={120} />
+            )}
             <Select label="What to read" value={mode} onChange={(e) => setMode(e.target.value as ScopeMode)}>
               <option value="all">The whole source</option>
               {sectionItems.length > 0 && <option value="section">One section</option>}
@@ -174,7 +202,7 @@ export function SourcePage() {
             </Select>
             <TextInput label="Most cards to make" type="number" min={1} max={12} value={maxCards} onChange={(e) => setMaxCards(e.target.value)} />
             <p className="wl-muted">
-              One request reads up to {GENERATION_MAX_SCOPE_CHARS.toLocaleString("en-US")} characters. Generated cards are drafts: nothing is studied until you approve it.
+              One request reads up to {GENERATION_MAX_SCOPE_CHARS.toLocaleString("en-US")} characters. New questions are checked against this deck and the source. Generated cards are drafts until you approve them.
             </p>
             {error && <ErrorMessage>{error}</ErrorMessage>}
             <div>
@@ -219,7 +247,7 @@ export function SourcePage() {
           </ul>
         )}
         <p className="wl-muted">
-          Approve one at a time here, or use the <Link to={`/review?sourceId=${sourceId}`}>review screen</Link> to edit, approve many at once and add them to a deck.
+          Approve one at a time here, or use the <Link to={`/review?sourceId=${sourceId}${targetDeck !== "new" ? `&deckId=${targetDeck}` : ""}`}>review screen</Link> to edit and approve several together.
         </p>
       </Card>
 

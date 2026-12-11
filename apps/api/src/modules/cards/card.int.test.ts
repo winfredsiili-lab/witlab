@@ -99,10 +99,12 @@ describe("cards: draft, approve, reject", () => {
     expect(draft.sourceRefs).toHaveLength(1);
     expect(draft.sourceRefs[0]).toMatchObject({ sourceId, sourceTitle: "Cloud basics", excerpt: "Zones are isolated.", pageStart: 1 });
 
-    const approved = await asUser(app, userA).post(`/api/cards/${draftId}/approve`);
+    const deckId = (await asUser(app, userA).post("/api/decks").send({ title: "Cloud basics" })).body.id as string;
+    const approved = await asUser(app, userA).post(`/api/cards/${draftId}/approve`).send({ deckId });
     expect(approved.status).toBe(200);
     expect(approved.body.status).toBe("approved");
     expect(approved.body.approvedAt).not.toBeNull();
+    expect((await asUser(app, userA).get(`/api/decks/${deckId}`)).body.cards.map((c: { id: string }) => c.id)).toContain(draftId);
   });
 
   it("refuses AI-generated cards that have no source reference", async () => {

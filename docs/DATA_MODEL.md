@@ -92,12 +92,15 @@ Constraint: `UNIQUE (id, user_id)`.
 | explanation | text NULL | shown in feedback; the "why" |
 | revision | integer NOT NULL DEFAULT 1 | incremented when prompt/answer/spec change. Study responses will record the revision answered |
 | approved_at | timestamptz NULL | |
+| target_deck_id | uuid NULL | intended deck for a generated draft; cleared on review or when the deck is deleted |
 | created_at, updated_at | timestamptz | |
 
 Constraints:
 - `CHECK ((status = 'approved') = (approved_at IS NOT NULL))` so approval can never be half-recorded.
 - `UNIQUE (id, user_id)`.
+- `FOREIGN KEY (target_deck_id, user_id) REFERENCES decks (id, user_id) ON DELETE SET NULL (target_deck_id)`; a check restricts a target deck to drafts.
 - Index `(user_id, status)`.
+- Partial index `(user_id, target_deck_id)` for drafts targeting a deck.
 
 Deliberate non-columns:
 - **Mode is chosen per session, not stored on most cards.** Recall serves every type except `open_ended`. Only written-answer cards carry a `learning_mode` (Batch 6b), because the question itself is written for one mode. Card type, mode and schedule stay separate concepts.
@@ -135,7 +138,7 @@ Deliberate non-columns:
 - Manual cards may have zero rows here. AI-generated cards must have at least one (enforced in the generation service, Batch 4).
 
 ### Deletion rules (Batch 2)
-- Delete a **deck**: removes only its `deck_cards` rows. Cards survive (they are reusable).
+- Delete a **deck**: removes its `deck_cards` rows and clears matching draft targets. Cards survive.
 - Delete a **source**: cards survive. Their `card_sources` rows keep the excerpt and title snapshot; `source_id` becomes NULL. The UI must say this before confirming.
 - Delete a **card**: removes its `deck_cards` and `card_sources` rows. Handling of study history is decided in Batch 3 (see open questions).
 

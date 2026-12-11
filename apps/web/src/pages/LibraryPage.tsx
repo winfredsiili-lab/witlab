@@ -6,19 +6,10 @@ import { Card } from "../components/ui/Card";
 import { TextArea, TextInput } from "../components/ui/Field";
 import { StatusPill } from "../components/ui/StatusPill";
 import { LibraryTabs } from "../features/cards/LibraryTabs";
-import { CardForm } from "../features/cards/CardForm";
 import { CardRow } from "../features/cards/CardRow";
 import { useAsync } from "../hooks/useAsync";
 import { api } from "../services/api";
 import { messageOf } from "../services/apiClient";
-
-const TYPE_NAMES: Record<string, string> = {
-  term_definition: "Term / definition",
-  short_answer: "Short answer",
-  multiple_choice: "Multiple choice",
-  numeric: "Number",
-  open_ended: "Written answer",
-};
 
 function NewDeck() {
   const navigate = useNavigate();
@@ -59,7 +50,6 @@ export function LibraryPage() {
   const cards = useAsync(() => api.listCards(), []);
   const sources = useAsync(() => api.listSources(), []);
   const [showDeckForm, setShowDeckForm] = useState(false);
-  const [showCardForm, setShowCardForm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "approved" | "draft" | "rejected">("all");
   const all = cards.data?.items ?? [];
@@ -85,7 +75,10 @@ export function LibraryPage() {
 
       <Card>
         <div className="row-between">
-          <h2>Decks</h2>
+          <div>
+            <h2>Decks</h2>
+            <p className="wl-muted">Cards are generated into a deck and reviewed there before studying.</p>
+          </div>
           <Button variant="secondary" onClick={() => setShowDeckForm((v) => !v)}>
             {showDeckForm ? "Cancel" : "New deck"}
           </Button>
@@ -95,7 +88,7 @@ export function LibraryPage() {
         {decks.error && <ErrorMessage>{decks.error}</ErrorMessage>}
         {decks.data &&
           (decks.data.items.length === 0 ? (
-            <EmptyState title="No decks yet">Create a deck, then add cards to it and start studying.</EmptyState>
+            <EmptyState title="No decks yet">Create a deck, then generate cards from a source to start studying.</EmptyState>
           ) : (
             <ul className="list">
               {decks.data.items.map((deck) => (
@@ -145,18 +138,7 @@ export function LibraryPage() {
           {(cards.data?.items.filter((c) => c.status === "draft").length ?? 0) > 0 && (
             <Link to="/review">Review {cards.data!.items.filter((c) => c.status === "draft").length} draft(s)</Link>
           )}
-          <Button variant="secondary" onClick={() => setShowCardForm((v) => !v)}>
-            {showCardForm ? "Cancel" : "New card"}
-          </Button>
         </div>
-        {showCardForm && (
-          <CardForm
-            onCreated={() => {
-              cards.reload();
-              setShowCardForm(false);
-            }}
-          />
-        )}
         {error && <ErrorMessage>{error}</ErrorMessage>}
         {cards.loading && <Loading />}
         {cards.error && <ErrorMessage>{cards.error}</ErrorMessage>}
@@ -171,19 +153,18 @@ export function LibraryPage() {
             </div>
             {orphans.length > 0 && (
               <p role="status" data-testid="orphan-notice">
-                <strong>{orphans.length} approved card{orphans.length === 1 ? " is" : "s are"} not in any deck, so {orphans.length === 1 ? "it" : "they"} cannot be studied.</strong>{" "}
-                Open a card below and use “Add to a deck”.
+                <strong>{orphans.length} existing approved card{orphans.length === 1 ? " is" : "s are"} not in a deck, so {orphans.length === 1 ? "it" : "they"} cannot be studied.</strong>{" "}
+                These cards are preserved. Generate new cards from a source to place them directly in a deck.
               </p>
             )}
             {shown.length === 0 ? (
-              <EmptyState title="No cards here">{cards.data.items.length === 0 ? "Create a card, or make some from a source." : "No cards match this filter."}</EmptyState>
+              <EmptyState title="No cards here">{cards.data.items.length === 0 ? "Make cards from a source to see them here." : "No cards match this filter."}</EmptyState>
             ) : (
               <ul className="list">
                 {shown.map((card) => (
                   <CardRow
                     key={card.id}
                     card={card}
-                    deckChoices={decks.data?.items.map((d) => ({ id: d.id, title: d.title })) ?? []}
                     onChanged={() => {
                       cards.reload();
                       decks.reload();

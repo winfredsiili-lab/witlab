@@ -58,7 +58,7 @@ export function BrowsePage() {
       {cards.error && <ErrorMessage>{cards.error}</ErrorMessage>}
       {cards.data && all.length === 0 && (
         <EmptyState title="No approved cards yet">
-          <Link to="/sources/new">Make a deck</Link> or approve cards under “To review”.
+          <Link to="/sources/new">Make a deck</Link> or approve drafts under “To review”.
         </EmptyState>
       )}
       {all.length > 0 && (

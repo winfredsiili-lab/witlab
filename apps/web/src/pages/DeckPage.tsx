@@ -5,7 +5,6 @@ import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Select } from "../components/ui/Field";
 import { StatusPill } from "../components/ui/StatusPill";
-import { CardForm } from "../features/cards/CardForm";
 import type { AvailableStudyMode } from "@witlab/contracts";
 import { ModePicker, MODE_NAMES } from "../features/study/ModePicker";
 import { useAsync } from "../hooks/useAsync";
@@ -20,26 +19,9 @@ export function DeckPage() {
   const overview = useAsync(() => api.overview(deckId, studyMode), [deckId, studyMode]);
   const me = useAsync(() => api.me(), []);
   const active = useAsync(() => api.activeSessions(deckId), [deckId]);
-  const approved = useAsync(() => api.listCards("approved"), [deckId]);
-  const [pick, setPick] = useState("");
-  const [showForm, setShowForm] = useState(false);
+  const sources = useAsync(() => api.listSources(), []);
+  const [sourceId, setSourceId] = useState("");
   const [error, setError] = useState<string | null>(null);
-
-  function refresh() {
-    deck.reload();
-    overview.reload();
-    approved.reload();
-  }
-
-  async function run(action: () => Promise<unknown>) {
-    setError(null);
-    try {
-      await action();
-      refresh();
-    } catch (err) {
-      setError(messageOf(err));
-    }
-  }
 
   async function start() {
     setError(null);
@@ -51,7 +33,7 @@ export function DeckPage() {
   }
 
   async function removeDeck() {
-    if (!window.confirm("Delete this deck? Its cards are kept in your Library.")) return;
+    if (!window.confirm("Delete this deck? Its cards will be kept, but will no longer be in a deck or available to study.")) return;
     setError(null);
     try {
       await api.deleteDeck(deckId);
@@ -64,8 +46,6 @@ export function DeckPage() {
   if (deck.loading && !deck.data) return <Loading />;
   if (!deck.data) return <ErrorMessage>{deck.error ?? "Deck not found."}</ErrorMessage>;
 
-  const inDeck = new Set(deck.data.cards.map((c) => c.id));
-  const addable = approved.data?.items.filter((c) => !inDeck.has(c.id)) ?? [];
   const resumable = active.data?.items[0];
 
   return (
@@ -115,7 +95,7 @@ export function DeckPage() {
       <Card>
         <h2>Cards in this deck</h2>
         {deck.data.cards.length === 0 ? (
-          <EmptyState title="This deck is empty">Add an existing card below, or create a new one.</EmptyState>
+          <EmptyState title="This deck is empty">Generate cards from a source to start studying.</EmptyState>
         ) : (
           <ul className="list">
             {deck.data.cards.map((card) => (
@@ -126,55 +106,34 @@ export function DeckPage() {
                   {card.explanation && <p className="wl-muted">{card.explanation}</p>}
                   {card.sourceRefs[0] && <blockquote className="wl-muted" style={{ margin: 0 }}>“{card.sourceRefs[0].excerpt}”</blockquote>}
                 </details>
-                <span className="row">
-                  {card.cardType === "open_ended" && <StatusPill tone="neutral">{`${MODE_NAMES[card.learningMode ?? "explain"]} (written)`}</StatusPill>}
-                  <Button variant="secondary" onClick={() => void run(() => api.removeCardFromDeck(deckId, card.id))}>
-                    Remove
-                  </Button>
-                </span>
+                {card.cardType === "open_ended" && <StatusPill tone="neutral">{`${MODE_NAMES[card.learningMode ?? "explain"]} (written)`}</StatusPill>}
               </li>
             ))}
           </ul>
         )}
+      </Card>
 
-        {addable.length > 0 && (
-          <div className="row" style={{ alignItems: "end" }}>
-            <Select label="Add an existing card" value={pick} onChange={(e) => setPick(e.target.value)}>
-              <option value="">Choose a card&hellip;</option>
-              {addable.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.prompt.length > 70 ? `${c.prompt.slice(0, 70)}…` : c.prompt}
-                </option>
-              ))}
-            </Select>
-            <Button
-              variant="secondary"
-              disabled={!pick}
-              onClick={() => {
-                const id = pick;
-                setPick("");
-                void run(() => api.addCardToDeck(deckId, id));
-              }}
-            >
-              Add to deck
-            </Button>
-          </div>
-        )}
-
-        <div>
-          <Button variant="secondary" onClick={() => setShowForm((v) => !v)}>
-            {showForm ? "Cancel" : "Create a new card for this deck"}
+      <Card>
+        <h2>Generate more cards</h2>
+        <p className="wl-muted">Choose a source and add its new cards directly to this deck.</p>
+        {sources.error && <ErrorMessage>{sources.error}</ErrorMessage>}
+        <div className="row">
+          <Select label="Source" value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
+            <option value="">Choose a source…</option>
+            {sources.data?.items.filter((source) => source.status === "ready").map((source) => (
+              <option key={source.id} value={source.id}>{source.title}</option>
+            ))}
+          </Select>
+          <Button
+            disabled={!sourceId}
+            onClick={() => navigate(`/sources/${sourceId}?deckId=${deckId}`)}
+          >
+            Use source
           </Button>
+          <Link to={`/sources/new?deckId=${deckId}`}>Add a new source</Link>
         </div>
-        {showForm && (
-          <CardForm
-            submitLabel="Create and add to deck"
-            onCreated={async (card) => {
-              await api.addCardToDeck(deckId, card.id);
-              setShowForm(false);
-              refresh();
-            }}
-          />
+        {sources.data?.items.every((source) => source.status !== "ready") && (
+          <p className="wl-muted">Add a source first, then generate cards into this deck.</p>
         )}
       </Card>
     </div>

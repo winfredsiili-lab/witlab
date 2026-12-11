@@ -77,11 +77,11 @@ export function ReviewPage() {
   const sources = useAsync(() => api.listSources(), []);
   const decks = useAsync(() => api.listDecks(), []);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [deckId, setDeckId] = useState("auto");
+  const [deckId, setDeckId] = useState(params.get("deckId") ?? "auto");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [noticeNoDeck, setNoticeNoDeck] = useState(false);
+  const [deckLinks, setDeckLinks] = useState<Array<{ id: string; title: string }>>([]);
 
   const items = drafts.data?.items ?? [];
   const chosen = items.filter((c) => selected.has(c.id)).map((c) => c.id);
@@ -96,44 +96,53 @@ export function ReviewPage() {
   }
 
   async function run(action: "approve" | "reject") {
-    if (action === "approve" && deckId === "" && !window.confirm("Approved cards that are not in a deck cannot be studied until you add them to one (from the Library). Approve anyway?")) return;
     setBusy(true);
-    setNoticeNoDeck(false);
     setError(null);
     setNotice(null);
+    setDeckLinks([]);
+    let approvedCount = 0;
+    const approvedDecks: Array<{ id: string; title: string }> = [];
     try {
       if (action === "approve" && deckId === "auto") {
-        // One deck per source, named after it (created if needed). Each group is approved all-or-nothing.
         const known = [...(decks.data?.items ?? [])];
-        const groups = new Map<string, string[]>();
+        const groups = new Map<string, { title: string; deckId: string | null; ids: string[] }>();
         for (const c of items.filter((x) => selected.has(x.id))) {
           const title = c.sourceRefs[0]?.sourceTitle ?? "My cards";
-          groups.set(title, [...(groups.get(title) ?? []), c.id]);
+          const targetId = c.targetDeckId;
+          const key = targetId ?? `source:${title}`;
+          const group = groups.get(key) ?? { title, deckId: targetId, ids: [] };
+          group.ids.push(c.id);
+          groups.set(key, group);
         }
-        const names: string[] = [];
-        let count = 0;
-        for (const [title, ids] of groups) {
-          const id = await ensureDeckByTitle(title, known);
-          const r = await api.bulkReview("approve", ids, id);
-          count += r.cards.length;
-          names.push(`“${known.find((d) => d.id === id)?.title ?? title}”`);
+        for (const group of groups.values()) {
+          const id = group.deckId ?? await ensureDeckByTitle(group.title, known);
+          const r = await api.bulkReview("approve", group.ids, id);
+          approvedCount += r.cards.length;
+          const title = known.find((d) => d.id === id)?.title ?? group.title;
+          if (!approvedDecks.some((d) => d.id === id)) approvedDecks.push({ id, title });
+          setDeckLinks([...approvedDecks]);
         }
-        setNotice(`Approved ${count} card${count === 1 ? "" : "s"} and added to ${names.join(", ")}.`);
+        setNotice(`Approved ${approvedCount} card${approvedCount === 1 ? "" : "s"} and added them to the selected deck${approvedDecks.length === 1 ? "" : "s"}.`);
         decks.reload();
       } else {
         const result = await api.bulkReview(action, chosen, action === "approve" && deckId ? deckId : undefined);
         const deckTitle = decks.data?.items.find((d) => d.id === result.addedToDeckId)?.title;
+        approvedCount = action === "approve" ? result.cards.length : 0;
+        if (result.addedToDeckId) {
+          approvedDecks.push({ id: result.addedToDeckId, title: deckTitle ?? "Deck" });
+          setDeckLinks(approvedDecks);
+        }
         setNotice(
           action === "approve"
-            ? `Approved ${result.cards.length} card${result.cards.length === 1 ? "" : "s"}${deckTitle ? ` and added to “${deckTitle}”` : ""}.`
+            ? `Approved ${result.cards.length} card${result.cards.length === 1 ? "" : "s"} and added them to “${deckTitle ?? "the deck"}”.`
             : `Rejected ${result.cards.length} card${result.cards.length === 1 ? "" : "s"}.`,
         );
-        setNoticeNoDeck(action === "approve" && !result.addedToDeckId);
       }
       setSelected(new Set());
       drafts.reload();
     } catch (err) {
       setError(messageOf(err));
+      if (approvedCount > 0) setNotice(`Approved ${approvedCount} card${approvedCount === 1 ? "" : "s"} before the remaining cards failed.`);
       drafts.reload();
     } finally {
       setBusy(false);
@@ -150,18 +159,17 @@ export function ReviewPage() {
 
       <Card>
         <div className="row">
-          <Select label="Show drafts from" value={sourceId} onChange={(e) => { setParams(e.target.value ? { sourceId: e.target.value } : {}); setSelected(new Set()); }}>
+          <Select label="Show drafts from" value={sourceId} onChange={(e) => { setParams({ ...(e.target.value ? { sourceId: e.target.value } : {}), ...(deckId !== "auto" ? { deckId } : {}) }); setSelected(new Set()); }}>
             <option value="">All sources</option>
             {sources.data?.items.map((s) => (
               <option key={s.id} value={s.id}>{s.title}</option>
             ))}
           </Select>
           <Select label="Put approved cards in" value={deckId} onChange={(e) => setDeckId(e.target.value)}>
-            <option value="auto">Automatic: a deck named after each source</option>
+            <option value="auto">Use each draft’s intended deck</option>
             {decks.data?.items.map((d) => (
               <option key={d.id} value={d.id}>{d.title}</option>
             ))}
-            <option value="">No deck (cannot be studied yet)</option>
           </Select>
         </div>
         <div className="row">
@@ -178,8 +186,9 @@ export function ReviewPage() {
         {notice && (
           <p role="status">
             {notice}{" "}
-            {deckId && !noticeNoDeck ? <Link to={`/decks/${deckId}`}>Open the deck</Link> : null}
-            {noticeNoDeck ? <>They are not in a deck, so they cannot be studied yet. <Link to="/library">Add them to a deck in the Library</Link>.</> : null}
+            {deckLinks.map((deck, index) => (
+              <span key={deck.id}>{index > 0 ? " · " : ""}<Link to={`/decks/${deck.id}`}>Open “{deck.title}”</Link></span>
+            ))}
           </p>
         )}
       </Card>

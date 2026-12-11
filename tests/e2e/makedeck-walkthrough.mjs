@@ -65,18 +65,19 @@ try {
   check("both cards are approved, in the deck, and still marked AI-made", rows.rowCount === 2 && rows.rows.every((r) => r.status === "approved" && r.origin === "ai_generated"));
   check("Study starts in one click with the mode tucked away", (await page.getByRole("button", { name: "Start studying" }).isEnabled()) && (await page.getByText(/Study mode:/).count()) === 1);
 
-  // Default path: review first, automatic deck on approve.
+  // Default path: review first, generated drafts retain the deck created for this source.
   await makeDeck("Zones deep dive", TEXT, false);
   await page.getByRole("button", { name: "Make cards to review" }).click();
   await page.waitForURL(/\/review\?sourceId=/);
   await page.getByTestId("review-draft").first().waitFor();
   check("without skip, the drafts wait in To review", (await page.getByTestId("review-draft").count()) === 2);
-  check("the review tab shows a count and the deck choice defaults to automatic", (await page.getByRole("link", { name: /To review \(2\)/ }).count()) === 1 && (await page.getByLabel("Put approved cards in").inputValue()) === "auto");
+  const intended = await db.query("SELECT DISTINCT c.target_deck_id FROM cards c JOIN card_sources cs ON cs.card_id = c.id WHERE cs.source_id = (SELECT id FROM sources WHERE title = 'Zones deep dive')");
+  check("the review screen defaults to the drafts' intended deck", intended.rowCount === 1 && (await page.getByLabel("Put approved cards in").inputValue()) === intended.rows[0].target_deck_id);
   await page.getByRole("button", { name: "Select all" }).click();
   await page.getByRole("button", { name: /Approve/ }).first().click();
-  await page.getByText(/added to “Zones deep dive”/).waitFor();
+  await page.getByText(/added them to the selected deck/).waitFor();
   const deck = await db.query("SELECT count(*)::int AS n FROM deck_cards dc JOIN decks d ON d.id = dc.deck_id WHERE d.title = 'Zones deep dive'");
-  check("approving needs no deck picking: a deck named after the source is created and filled", deck.rows[0].n === 2);
+  check("approving adds drafts directly to their intended deck", deck.rows[0].n === 2);
 
   await page.goto(`${BASE}/library`);
   check("Library shows no 'cannot be studied' warning", (await page.getByTestId("orphan-notice").count()) === 0);

@@ -97,7 +97,7 @@ try {
   await page.getByLabel("Put approved cards in").selectOption({ label: "Cloud basics" });
   await page.getByRole("button", { name: "Select all" }).click();
   await page.getByRole("button", { name: /Approve selected \(2\)/ }).click();
-  await page.getByText(/Approved 2 cards and added to “Cloud basics”/).waitFor();
+  await page.getByText(/Approved 2 cards and added them to “Cloud basics”/).waitFor();
   const state = (await db.query("SELECT status, count(*)::int n FROM cards GROUP BY status ORDER BY status")).rows;
   check("two approved, one rejected", JSON.stringify(state) === JSON.stringify([{ status: "approved", n: 2 }, { status: "rejected", n: 1 }]), JSON.stringify(state));
   await page.getByText("Nothing to review").waitFor();
@@ -105,7 +105,7 @@ try {
   await shot("rev-2-done");
 
   // Study them
-  await page.getByRole("link", { name: "Open the deck" }).click();
+  await page.getByRole("link", { name: "Open “Cloud basics”" }).click();
   await page.getByTestId("deck-overview").filter({ hasText: "2 new" }).waitFor();
   check("deck shows 2 new studyable cards", true);
   await page.getByRole("button", { name: "Start studying" }).click();

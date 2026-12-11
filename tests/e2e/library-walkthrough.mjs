@@ -1,7 +1,6 @@
 /**
- * Manual end-to-end smoke test: approved cards that are in no deck can be found, read, filed into a deck and studied.
- * (Found by a real user: approving without choosing a deck left cards that could not be studied and could not be read.)
- * No AI needed.
+ * Manual end-to-end smoke test for the deck-first Library flow.
+ * No AI is needed; it verifies existing cards remain visible without offering manual deck assignment.
  */
 import { chromium } from "playwright-core";
 import pg from "pg";
@@ -27,58 +26,48 @@ page.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.te
 page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
 page.on("response", (r) => { if (r.url().includes("/api/") && r.status() >= 500) problems.push(`HTTP ${r.status()} ${r.url()}`); });
 const shot = (name) => page.screenshot({ path: `${SP}/${name}.png`, fullPage: true });
-const api = async (method, path, body) => (await page.request.fetch(`${BASE}/api${path}`, { method, data: body, headers: { "content-type": "application/json" } })).json();
+const api = async (method, path, body) => {
+  const response = await page.request.fetch(`${BASE}/api${path}`, {
+    method,
+    data: body,
+    headers: { "content-type": "application/json" },
+  });
+  if (!response.ok()) throw new Error(`${method} ${path} failed with ${response.status()}`);
+  return response.json();
+};
 
 try {
-  await api("POST", "/cards", { cardType: "term_definition", prompt: "What is an availability zone?", answer: "An isolated location within a region.", explanation: "Zones have independent power." });
+  await api("POST", "/cards", { cardType: "term_definition", prompt: "What is an availability zone?", answer: "An isolated location within a region." });
   await api("POST", "/cards", { cardType: "short_answer", prompt: "What does VM stand for?", answer: "virtual machine" });
+  const source = await api("POST", "/sources", {
+    title: "Cloud notes",
+    sourceType: "text",
+    contentText: "An availability zone is an isolated location within a region. Zones have independent power, cooling and networking.",
+  });
+
   await page.goto(`${BASE}/library`);
   await page.getByTestId("orphan-notice").waitFor();
-  check("Library warns that approved cards in no deck cannot be studied", /2 approved cards are not in any deck/.test(await page.getByTestId("orphan-notice").innerText()));
-
+  check("existing unassigned cards remain visible and are explained", /2 existing approved cards are not in a deck/.test(await page.getByTestId("orphan-notice").innerText()));
   const row = page.getByTestId("library-card").filter({ hasText: "What is an availability zone?" });
-  check("card shows it cannot be studied", (await row.getByText("not in a deck: cannot be studied").count()) === 1);
   await row.locator("summary").click();
-  check("opening a card shows its answer and explanation", (await row.getByText("An isolated location within a region.").count()) === 1 && (await row.getByText("Zones have independent power.").count()) === 1);
-  check("it says the card is in no decks and there is no deck to add it to yet", (await row.getByText("In decks: none").count()) === 1 && (await row.getByText("Create a deck above").count()) === 1);
-  await shot("lib-1-orphan");
+  check("existing card content is preserved", (await row.getByText("An isolated location within a region.").count()) === 1);
+  check("the Library no longer offers standalone card creation or deck assignment", (await page.getByRole("button", { name: "New card" }).count()) === 0 && (await page.getByLabel(/Add to deck/).count()) === 0);
+  await shot("lib-1-existing-cards");
 
   await page.getByRole("button", { name: "New deck" }).click();
   await page.getByLabel("Deck title").fill("My first deck");
   await page.getByRole("button", { name: "Create deck" }).click();
   await page.waitForURL(/\/decks\//);
-  await page.goto(`${BASE}/library`);
-  const row2 = page.getByTestId("library-card").filter({ hasText: "What is an availability zone?" });
-  await row2.locator("summary").click();
-  await row2.getByLabel(/Add to deck/).selectOption({ label: "My first deck" });
-  await row2.getByRole("button", { name: "Add", exact: true }).click();
-  await page.getByText(/1 approved card is not in any deck/).waitFor();
-  check("adding to a deck updates the warning (1 left)", true);
-  check("card now lists its deck", (await row2.getByText("In decks: My first deck").count()) === 1 || (await row2.getByRole("link", { name: "My first deck" }).count()) === 1);
+  await page.getByRole("heading", { name: "Generate more cards" }).waitFor();
+  check("new deck is ready to generate cards from a source", await page.getByRole("button", { name: "Start studying" }).isDisabled());
 
-  const row3 = page.getByTestId("library-card").filter({ hasText: "What does VM stand for?" });
-  await row3.locator("summary").click();
-  await row3.getByLabel(/Add to deck/).selectOption({ label: "My first deck" });
-  await row3.getByRole("button", { name: "Add", exact: true }).click();
-  await page.waitForFunction(() => !document.querySelector('[data-testid="orphan-notice"]'));
-  check("warning disappears once every approved card is in a deck", true);
-
-  await page.getByRole("link", { name: "My first deck" }).first().click();
-  await page.getByTestId("deck-overview").filter({ hasText: "2 new" }).waitFor();
-  check("the deck now has 2 studyable cards", true);
-  await page.getByRole("button", { name: "Start studying" }).click();
-  await page.waitForURL(/\/study\//);
-  await page.getByTestId("prompt").waitFor();
-  check("studying starts", true);
-  await shot("lib-2-studying");
-
-  await page.goto(`${BASE}/library`);
-  await page.getByRole("button", { name: /^Drafts/ }).click();
-  await page.getByText("No cards here").waitFor();
-  check("filters work (no drafts)", true);
+  await page.getByLabel("Source").selectOption({ label: "Cloud notes" });
+  await page.getByRole("button", { name: "Use source" }).click();
+  await page.waitForURL(new RegExp(`/sources/${source.id}\\?deckId=`));
+  check("choosing a source carries the target deck into generation", await page.getByLabel("Put generated cards in").inputValue() !== "new");
   await page.setViewportSize({ width: 375, height: 800 });
-  await page.getByRole("button", { name: /^All/ }).click();
-  check("no horizontal scroll at phone width", await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+  check("source generation view has no horizontal scroll on a phone", await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+  await shot("lib-2-phone");
 } catch (err) {
   check("script completed", false, String(err).split("\n")[0]);
   await shot("lib-error").catch(() => undefined);

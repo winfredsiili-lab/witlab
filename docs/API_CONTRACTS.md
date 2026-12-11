@@ -22,11 +22,13 @@ All paths are under `/api`. All bodies are JSON. Every endpoint except `/api/hea
 | 400 | `invalid_json` | body is not valid JSON |
 | 400 | `unknown_source` | a `sourceRefs` entry points at a source that does not exist or is not yours |
 | 400 | `provenance_required` | AI-generated card without a source reference (service layer) |
+| 400 | `deck_required` | approving a draft without an intended or selected deck |
 | 400 | `invalid_order` | reorder list does not match the deck's cards exactly |
 | 400 | `invalid_answer` | the answer cannot be interpreted for this card (for example text that is not a number, or a missing self-grade). Nothing is recorded, so the learner can retry |
 | 401 | `unauthorized` | not authenticated |
 | 404 | `not_found` | does not exist, or is not yours |
 | 409 | `invalid_state` | wrong card state for this action (for example approving a non-draft) |
+| 409 | `mixed_target_decks` | bulk approval selected drafts intended for more than one deck |
 | 409 | `card_not_approved` | only approved cards can be added to a deck |
 | 409 | `already_in_deck` | the card is already in this deck |
 | 409 | `nothing_to_study` | no card is due or new for this deck (or, for a global review, nothing is due). The message says when the next review is due |
@@ -72,16 +74,16 @@ All paths are under `/api`. All bodies are JSON. Every endpoint except `/api/hea
 `POST /api/sources/:id/generate` body (all optional):
 
 ```json
-{ "scope": { "type": "all" } , "maxCards": 6, "style": "recall" }
+{ "scope": { "type": "all" } , "maxCards": 6, "style": "recall", "targetDeckId": "uuid" }
 ```
 
-`style` is `recall` (default), `explain`, `connections` or `apply`. The last three draft written-answer (`open_ended`) cards with a model answer and 1 to 10 criteria, with that `learningMode`; a card with no criteria, or of the wrong kind for the style, is dropped like any other bad candidate.
+`targetDeckId` is optional; when supplied, it must belong to the user. Generated drafts retain this destination until review. If omitted, the server creates a deck named after the source only when it has usable cards to save. `style` is `recall` (default), `explain`, `connections` or `apply`. The last three draft written-answer (`open_ended`) cards with a model answer and 1 to 10 criteria, with that `learningMode`; a card with no criteria, or of the wrong kind for the style, is dropped like any other bad candidate.
 
 `scope` is one of `{ "type": "all" }`, `{ "type": "section", "sectionId" }`, `{ "type": "pages", "pageStart", "pageEnd" }` (PDF only) or `{ "type": "chars", "charStart", "charEnd" }` (text only, `charEnd` exclusive). `maxCards` is 1 to 12 (default 6). The selection may hold at most 12,000 characters.
 
 Returns `201 { job, cards }`. `cards` are **drafts** (`status: "draft"`, `origin: "ai_generated"`), each with one `sourceRefs` entry whose `excerpt` and position are copied from the source (never from the AI's claim) and, for PDFs, the page. `job` reports `candidatesReturned`, `draftsCreated` and `discarded: [{ prompt, reason }]`. Zero drafts is a valid, honestly reported outcome.
 
-What is dropped, with the reason shown to the learner: a card whose supporting quote does not appear verbatim in the selected text, an incomplete or malformed card, a card failing the per-type card rules, a duplicate of a question this source already has (rejected cards do not count), and any beyond `maxCards`.
+What is dropped, with the reason shown to the learner: a card whose supporting quote does not appear verbatim in the selected text, an incomplete or malformed card, a card failing the per-type card rules, a duplicate of a question this source or target deck already has (rejected cards do not count), and any beyond `maxCards`.
 
 If the AI call fails, no cards are created, the source is untouched, and the attempt is recorded as a `failed` job. Drafts do nothing until approved with `POST /api/cards/:id/approve`.
 
@@ -95,9 +97,9 @@ Cards of type `open_ended` have `learningMode` (`explain` default, `connections`
 | `GET /api/cards?status=draft\|approved\|rejected&origin=manual\|ai_generated&sourceId=` | list; filters combine. `sourceId` keeps only cards that quote that source |
 | `GET /api/cards/:id` | detail with `sourceRefs` (provenance) |
 | `PATCH /api/cards/:id` | edit `prompt`, `answer`, `explanation`, `answerSpec`, `rubric`. Status, type, revision and owner cannot be set. Rejected cards cannot be edited |
-| `POST /api/cards/:id/approve` | draft to approved. Optional body `{ deckId }` also adds the card to that deck in the same transaction; if the deck is not yours (404) the card stays a draft |
+| `POST /api/cards/:id/approve` | draft to approved and add it to its intended deck in the same transaction. Optional body `{ deckId }` selects/overrides the destination. Untargeted drafts require `deckId` (`400 deck_required`) |
 | `POST /api/cards/:id/reject` | draft to rejected |
-| `POST /api/cards/bulk` | body `{ action: "approve" \| "reject", cardIds: [1..100 distinct], deckId? }` (`deckId` only with approve). **All-or-nothing**: if any card is missing, not yours (404) or not a draft (409 `invalid_state`), nothing changes. Returns `{ action, cards, addedToDeckId }`; with a deck, cards are appended in the order given |
+| `POST /api/cards/bulk` | body `{ action: "approve" \| "reject", cardIds: [1..100 distinct], deckId? }` (`deckId` only with approve). Approval uses the drafts' intended deck; mixed target decks require an explicit `deckId` (`409 mixed_target_decks`). **All-or-nothing**: if any card is missing, not yours (404) or not a draft (409 `invalid_state`), nothing changes. Returns `{ action, cards, addedToDeckId }`; cards are appended in the order given |
 | `DELETE /api/cards/:id` | delete the card, its deck memberships and provenance. `204` |
 
 `cardType` is one of `term_definition`, `short_answer`, `multiple_choice`, `numeric`, `open_ended`. See `DATA_MODEL.md` for the `answerSpec` shape of each.
