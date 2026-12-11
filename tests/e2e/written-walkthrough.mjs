@@ -67,11 +67,11 @@ try {
   await page.waitForURL(/\/decks\//);
 
   await page.getByRole("link", { name: "Add a new source" }).click();
-  await page.getByLabel("Title", { exact: true }).fill("Cloud notes");
-  await page.getByLabel("Text", { exact: true }).fill("An availability zone is an isolated location within a region. Zones have independent power, cooling and networking. A virtual machine is an emulation of a physical computer.");
+  await page.getByLabel("Source title", { exact: true }).fill("Cloud notes");
+  await page.getByLabel("Paste your notes", { exact: true }).fill("An availability zone is an isolated location within a region. Zones have independent power, cooling and networking. A virtual machine is an emulation of a physical computer.");
   await page.getByRole("button", { name: "Save source and continue" }).click();
   await page.waitForURL(/\/generate\?sourceId=/);
-  await page.getByLabel("Card style").selectOption("explain");
+  await page.getByRole("button", { name: /Explain/ }).click();
   await page.getByRole("button", { name: "Generate cards for review" }).click();
   await page.getByText("2 of 6 requested cards created from 2 suggestions.").waitFor();
   const drafts = (await db.query("SELECT card_type, learning_mode, status, rubric FROM cards")).rows;

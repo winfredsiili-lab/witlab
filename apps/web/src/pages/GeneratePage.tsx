@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   GENERATION_MAX_SCOPE_CHARS,
   type GenerateCardsResponse,
@@ -10,6 +10,8 @@ import { ErrorMessage, Loading } from "../components/feedback/Feedback";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Select, TextInput } from "../components/ui/Field";
+import { StatusPill } from "../components/ui/StatusPill";
+import { GenerationSteps } from "../features/decks/GenerationSteps";
 import { GENERATION_CHUNK_TARGET_CHARS, planChunks } from "../features/decks/planChunks";
 import { useAsync } from "../hooks/useAsync";
 import { api } from "../services/api";
@@ -26,6 +28,13 @@ type GenerationSummary = {
   notes: string[];
   totalParts: number;
 };
+
+const styleOptions: Array<{ value: GenerationStyle; title: string; description: string }> = [
+  { value: "recall", title: "Recall", description: "Facts, terms, and quick checks" },
+  { value: "explain", title: "Explain", description: "Answer in your own words" },
+  { value: "connections", title: "Connections", description: "Link related ideas" },
+  { value: "apply", title: "Apply", description: "Use ideas in a scenario" },
+];
 
 function distributeScopes(scopes: GenerationScope[], requested: number): Array<{ scope: GenerationScope; maxCards: number }> {
   if (scopes.length === 0) return [];
@@ -44,7 +53,6 @@ function distributeScopes(scopes: GenerationScope[], requested: number): Array<{
 }
 
 export function GeneratePage() {
-  const navigate = useNavigate();
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const [sourceId, setSourceId] = useState(params.get("sourceId") ?? "");
@@ -67,13 +75,17 @@ export function GeneratePage() {
     () => (sourceId ? api.getSource(sourceId) : Promise.resolve(null)),
     [sourceId],
   );
+  const selectedSource = source.data?.id === sourceId ? source.data : null;
+  const isPdf = selectedSource?.sourceType === "pdf";
   const sections = useAsync(
     () => (sourceId ? api.sourceSections(sourceId) : Promise.resolve({ items: [] })),
     [sourceId],
   );
+  const pages = useAsync(
+    () => (sourceId && isPdf ? api.sourcePages(sourceId) : Promise.resolve({ items: [] })),
+    [sourceId, isPdf],
+  );
   const warnings = (location.state as { warnings?: string[] } | null)?.warnings ?? [];
-  const selectedSource = source.data?.id === sourceId ? source.data : null;
-  const isPdf = selectedSource?.sourceType === "pdf";
   const sourceSections = sections.loading ? [] : sections.data?.items ?? [];
   const readySources = useMemo(
     () => sources.data?.items.filter((item) => item.status === "ready") ?? [],
@@ -84,11 +96,15 @@ export function GeneratePage() {
     selectedSource?.status === "ready" &&
     me.data?.aiUsage.configured === true &&
     !source.loading &&
-    !sections.loading;
+    !sections.loading &&
+    (!isPdf || !pages.loading);
   const requestedCount = Number(count);
   const validCount = Number.isInteger(requestedCount) && requestedCount >= 1 && requestedCount <= 12;
   const rangeFrom = Number(rangeStart);
   const rangeTo = Number(rangeEnd);
+  const pageRangeCharacters = isPdf
+    ? (pages.data?.items.slice(Math.max(0, rangeFrom - 1), rangeTo).reduce((total, page) => total + page.charLength, 0) ?? 0)
+    : 0;
   const validRange =
     Number.isInteger(rangeFrom) &&
     Number.isInteger(rangeTo) &&
@@ -96,7 +112,15 @@ export function GeneratePage() {
     (isPdf ? rangeFrom >= 1 : rangeFrom >= 0 && rangeTo > rangeFrom) &&
     (!isPdf || rangeFrom <= (selectedSource?.pageCount ?? 0)) &&
     (!isPdf || rangeTo <= (selectedSource?.pageCount ?? 0)) &&
-    (isPdf || rangeTo <= (selectedSource?.contentLength ?? 0));
+    (isPdf
+      ? !pages.loading && !pages.error && pageRangeCharacters <= GENERATION_MAX_SCOPE_CHARS
+      : rangeTo <= (selectedSource?.contentLength ?? 0) && rangeTo - rangeFrom <= GENERATION_MAX_SCOPE_CHARS);
+
+  useEffect(() => {
+    if (!selectedSource) return;
+    setRangeStart(isPdf ? "1" : "0");
+    setRangeEnd(isPdf ? String(Math.max(1, selectedSource.pageCount ?? 1)) : String(selectedSource.contentLength ?? 1));
+  }, [selectedSource?.id, selectedSource?.contentLength, selectedSource?.pageCount, isPdf]);
 
   function clearResult() {
     setSummary(null);
@@ -207,154 +231,295 @@ export function GeneratePage() {
 
   const selectedSection = sourceSections.find((section) => section.id === sectionId);
   const scopedTooLarge = scopeMode === "section" && (selectedSection?.textLength ?? 0) > GENERATION_MAX_SCOPE_CHARS;
+  const selectedDeckName =
+    targetDeck === "new"
+      ? deckTitle.trim() || selectedSource?.title || "New deck"
+      : decks.data?.items.find((deck) => deck.id === targetDeck)?.title ?? "Selected deck";
+  const scopeSummary =
+    scopeMode === "section"
+      ? selectedSection?.title ?? "Choose a section"
+      : scopeMode === "range"
+        ? isPdf
+          ? `Pages ${rangeStart || "?"}–${rangeEnd || "?"}`
+          : `Characters ${rangeStart || "?"}–${rangeEnd || "?"}`
+        : "Whole source";
+  const selectedStyleName = styleOptions.find((option) => option.value === style)?.title ?? "Recall";
   const reviewHref =
     summary?.cards.length && summary.cards[0]?.targetDeckId
       ? `/review?sourceId=${sourceId}&deckId=${summary.cards[0].targetDeckId}`
       : null;
+  const generationDisabled =
+    !canGenerate ||
+    busy ||
+    !validCount ||
+    (scopeMode === "section" && (!sectionId || scopedTooLarge)) ||
+    (scopeMode === "range" && !validRange);
 
   return (
-    <div className="stack">
-      <p><Link to="/library">← Library</Link></p>
-      <h1>Generate cards</h1>
-      <p className="wl-muted">Choose a source, choose a deck, then review the cards before studying.</p>
+    <div className="make-deck-flow">
+      <header className="make-deck-flow__header">
+        <p><Link to="/library">← Library</Link></p>
+        <h1>Set up your cards</h1>
+        <p className="wl-muted">Choose what to read and where the drafts should go. You’ll check every card before it can be studied.</p>
+      </header>
 
-      {warnings.map((warning) => <p key={warning} className="wl-muted" role="status">{warning}</p>)}
+      <GenerationSteps current="options" />
+      {warnings.map((warning) => <p key={warning} className="wl-notice" role="status">{warning}</p>)}
 
-      <Card>
-        <div className="stack">
-          <Select label="Source material" value={sourceId} onChange={(event) => chooseSource(event.target.value)}>
-            <option value="">Choose a source…</option>
-            {readySources.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
-          </Select>
-          <p className="wl-muted">
-            Need to add material? <Link to={`/sources/new${targetDeck !== "new" ? `?deckId=${targetDeck}` : ""}`}>Add a source</Link>.
-          </p>
-          {sources.error && <ErrorMessage>{sources.error}</ErrorMessage>}
-          {source.error && <ErrorMessage>{source.error}</ErrorMessage>}
-          {source.loading && sourceId && <Loading />}
-          {selectedSource && selectedSource.status !== "ready" && (
-            <ErrorMessage>{selectedSource.errorMessage ?? "This source is not ready to generate cards."}</ErrorMessage>
-          )}
-          {me.data && !me.data.aiUsage.configured && (
-            <p className="wl-muted">AI generation is not configured on this server. Your saved sources are still available in the Library.</p>
-          )}
-          {me.error && <ErrorMessage>{me.error}</ErrorMessage>}
-          {sections.error && <ErrorMessage>{sections.error}</ErrorMessage>}
-          {sources.data && readySources.length === 0 && (
-            <p className="wl-muted">You don’t have a ready source yet. <Link to={`/sources/new${targetDeck !== "new" ? `?deckId=${targetDeck}` : ""}`}>Add source material</Link> first.</p>
-          )}
-
-          <Select
-            label="Deck for these cards"
-            value={targetDeck}
-            onChange={(event) => {
-              const next = event.target.value;
-              setTargetDeck(next);
-              setParams({ ...(sourceId ? { sourceId } : {}), ...(next !== "new" ? { deckId: next } : {}) });
-              clearResult();
-            }}
-          >
-            <option value="new">Create a new deck</option>
-            {decks.data?.items.map((deck) => <option key={deck.id} value={deck.id}>{deck.title}</option>)}
-          </Select>
-          {targetDeck === "new" && (
-            <TextInput
-              label="New deck name (optional)"
-              value={deckTitle}
-              onChange={(event) => setDeckTitle(event.target.value)}
-              maxLength={120}
-              hint={selectedSource ? `Defaults to “${selectedSource.title}”.` : undefined}
-            />
-          )}
-
-          {selectedSource && (
-            <>
-              {sections.loading && <p className="wl-muted" role="status">Loading source sections…</p>}
-              <Select label="Part of the source" value={scopeMode} onChange={(event) => { setScopeMode(event.target.value as ScopeMode); clearResult(); }}>
-                <option value="all">Whole source</option>
-                {sourceSections.length > 0 && <option value="section">Choose a section</option>}
-                <option value="range">{isPdf ? "Choose pages" : "Choose a text range"}</option>
+      <div className="generation-layout">
+        <section className="generation-main" aria-label="Generation options">
+          <Card>
+            <div className="generation-panel-heading">
+              <h2>Source and destination</h2>
+              <p className="wl-muted">Choose the material and deck for these drafts.</p>
+            </div>
+            <div className="generation-fields">
+              <Select label="Source material" value={sourceId} onChange={(event) => chooseSource(event.target.value)}>
+                <option value="">Choose a source…</option>
+                {readySources.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
               </Select>
-              {scopeMode === "section" && (
-                <Select label="Section" value={sectionId} onChange={(event) => { setSectionId(event.target.value); clearResult(); }}>
-                  <option value="">Choose a section…</option>
-                  {sourceSections.map((section) => (
-                    <option key={section.id} value={section.id}>
-                      {"— ".repeat(section.level - 1)}{section.title} · {section.textLength.toLocaleString("en-US")} characters
-                      {section.textLength > GENERATION_MAX_SCOPE_CHARS ? " · too long" : ""}
-                    </option>
-                  ))}
-                </Select>
+              {selectedSource && (
+                <p className="generation-source-meta">
+                  <StatusPill tone={selectedSource.status === "ready" ? "success" : "neutral"}>{selectedSource.status}</StatusPill>
+                  <span className="wl-muted">
+                    {isPdf
+                      ? `PDF · ${selectedSource.pageCount ?? 0} pages`
+                      : `${(selectedSource.contentLength ?? 0).toLocaleString("en-US")} characters`}
+                  </span>
+                </p>
               )}
-              {scopeMode === "range" && (
-                <div className="row">
+              <Select
+                label="Deck for these cards"
+                value={targetDeck}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setTargetDeck(next);
+                  setParams({ ...(sourceId ? { sourceId } : {}), ...(next !== "new" ? { deckId: next } : {}) });
+                  clearResult();
+                }}
+              >
+                <option value="new">Create a new deck</option>
+                {decks.data?.items.map((deck) => <option key={deck.id} value={deck.id}>{deck.title}</option>)}
+              </Select>
+              {targetDeck === "new" && (
+                <div className="generation-fields__wide">
                   <TextInput
-                    label={isPdf ? "First page" : "First character"}
-                    type="number"
-                    min={isPdf ? 1 : 0}
-                    value={rangeStart}
-                    onChange={(event) => { setRangeStart(event.target.value); clearResult(); }}
-                  />
-                  <TextInput
-                    label={isPdf ? "Last page" : "End character (exclusive)"}
-                    type="number"
-                    min={1}
-                    value={rangeEnd}
-                    onChange={(event) => { setRangeEnd(event.target.value); clearResult(); }}
+                    label="New deck name (optional)"
+                    value={deckTitle}
+                    onChange={(event) => setDeckTitle(event.target.value)}
+                    maxLength={120}
+                    hint={selectedSource ? `Defaults to “${selectedSource.title}”.` : "Defaults to the source title."}
                   />
                 </div>
               )}
-              {scopedTooLarge && <p className="wl-hint">This section is over the {GENERATION_MAX_SCOPE_CHARS.toLocaleString("en-US")} character limit. Choose a smaller section or range.</p>}
+            </div>
+            {sources.error && <ErrorMessage>{sources.error}</ErrorMessage>}
+            {source.error && <ErrorMessage>{source.error}</ErrorMessage>}
+            {source.loading && sourceId && <Loading />}
+            {selectedSource && selectedSource.status !== "ready" && (
+              <ErrorMessage>{selectedSource.errorMessage ?? "This source is not ready to generate cards."}</ErrorMessage>
+            )}
+            {sources.data && readySources.length === 0 && (
+              <p className="wl-muted">You don’t have a ready source yet. <Link to={`/sources/new${targetDeck !== "new" ? `?deckId=${targetDeck}` : ""}`}>Add source material</Link> first.</p>
+            )}
+            {!sourceId && (
+              <p className="wl-muted">Need to add material? <Link to={`/sources/new${targetDeck !== "new" ? `?deckId=${targetDeck}` : ""}`}>Add a source</Link>.</p>
+            )}
+          </Card>
 
-              <Select label="Card style" value={style} onChange={(event) => { setStyle(event.target.value as GenerationStyle); clearResult(); }}>
-                <option value="recall">Recall — facts and quick checks</option>
-                <option value="explain">Explain — answer in your own words</option>
-                <option value="connections">Connections — relate ideas</option>
-                <option value="apply">Apply — use an idea in a scenario</option>
-              </Select>
-              <TextInput
-                label="Maximum cards to create"
-                type="number"
-                min={1}
-                max={12}
-                value={count}
-                onChange={(event) => { setCount(event.target.value); clearResult(); }}
-                hint="This is the total limit, even when a long source needs multiple parts."
-              />
-              {!validCount && <p className="wl-hint">Enter a total from 1 to 12.</p>}
-              <p className="wl-muted">
-                Cards are checked for repeated questions and wait for your review before they can be studied.
-                Each part reads up to {GENERATION_MAX_SCOPE_CHARS.toLocaleString("en-US")} characters; very long sources are sampled across up to 4 parts.
-              </p>
+          {selectedSource?.status === "ready" && (
+            <>
+              <Card>
+                <div className="generation-panel-heading">
+                  <h2>Choose what to read</h2>
+                  <p className="wl-muted">
+                    {isPdf
+                      ? `This PDF has ${selectedSource.pageCount ?? 0} pages. Choose the whole document, a page range${sourceSections.length > 0 ? ", or a detected section" : ""}.`
+                      : "Choose the whole source, a text range, or a heading when available."}
+                  </p>
+                </div>
+                {sections.loading && <p className="wl-muted" role="status">Loading source sections…</p>}
+                {sections.error && <ErrorMessage>{sections.error}</ErrorMessage>}
+                {pages.error && <ErrorMessage>{pages.error}</ErrorMessage>}
+                <div className="generation-scope-picker" role="group" aria-label="Source scope">
+                  <button
+                    type="button"
+                    className="generation-choice"
+                    aria-pressed={scopeMode === "all"}
+                    onClick={() => { setScopeMode("all"); clearResult(); }}
+                  >
+                    <strong>Whole source</strong>
+                    <span>{isPdf ? `${selectedSource.pageCount ?? 0} PDF pages` : `${(selectedSource.contentLength ?? 0).toLocaleString("en-US")} characters`}</span>
+                  </button>
+                  {sourceSections.length > 0 && (
+                    <button
+                      type="button"
+                      className="generation-choice"
+                      aria-pressed={scopeMode === "section"}
+                      onClick={() => { setScopeMode("section"); clearResult(); }}
+                    >
+                      <strong>Section</strong>
+                      <span>Use a heading from the source</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="generation-choice"
+                    aria-pressed={scopeMode === "range"}
+                    onClick={() => { setScopeMode("range"); clearResult(); }}
+                  >
+                    <strong>{isPdf ? "Page range" : "Text range"}</strong>
+                    <span>{isPdf ? "Choose the pages to include" : "Choose the text to include"}</span>
+                  </button>
+                </div>
+
+                {scopeMode === "section" && (
+                  <Select label="Section" value={sectionId} onChange={(event) => { setSectionId(event.target.value); clearResult(); }}>
+                    <option value="">Choose a section…</option>
+                    {sourceSections.map((section) => (
+                      <option key={section.id} value={section.id}>
+                        {"— ".repeat(section.level - 1)}{section.title}
+                        {section.pageStart ? ` · pages ${section.pageStart}–${section.pageEnd}` : ""}
+                        {` · ${section.textLength.toLocaleString("en-US")} chars`}
+                        {section.textLength > GENERATION_MAX_SCOPE_CHARS ? " · too long" : ""}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+
+                {scopeMode === "range" && (
+                  <div className="generation-range">
+                    <p className="generation-range__meta wl-muted">
+                      {isPdf
+                        ? pages.loading
+                          ? "Loading page details…"
+                          : `Choose an inclusive page range from 1 to ${selectedSource.pageCount ?? 0}.`
+                        : `Choose a character range within the ${(selectedSource.contentLength ?? 0).toLocaleString("en-US")} characters of this source.`}
+                    </p>
+                    <TextInput
+                      label={isPdf ? "From page" : "Start character"}
+                      type="number"
+                      min={isPdf ? 1 : 0}
+                      max={isPdf ? selectedSource.pageCount ?? undefined : selectedSource.contentLength ?? undefined}
+                      value={rangeStart}
+                      onChange={(event) => { setRangeStart(event.target.value); clearResult(); }}
+                    />
+                    <TextInput
+                      label={isPdf ? "To page" : "End character (exclusive)"}
+                      type="number"
+                      min={1}
+                      max={isPdf ? selectedSource.pageCount ?? undefined : selectedSource.contentLength ?? undefined}
+                      value={rangeEnd}
+                      onChange={(event) => { setRangeEnd(event.target.value); clearResult(); }}
+                    />
+                  </div>
+                )}
+                {scopeMode === "range" && !validRange && (
+                  <p className="wl-hint" role="status">
+                    {isPdf && pageRangeCharacters > GENERATION_MAX_SCOPE_CHARS
+                      ? `That range contains about ${pageRangeCharacters.toLocaleString("en-US")} characters. Choose pages totaling no more than ${GENERATION_MAX_SCOPE_CHARS.toLocaleString("en-US")} characters.`
+                      : isPdf
+                        ? "Enter a valid page range within this PDF."
+                        : "Enter a valid character range within this source."}
+                  </p>
+                )}
+                {scopedTooLarge && (
+                  <p className="wl-hint" role="status">
+                    This section exceeds the {GENERATION_MAX_SCOPE_CHARS.toLocaleString("en-US")} character request limit. Choose a smaller section or range.
+                  </p>
+                )}
+              </Card>
+
+              <Card>
+                <div className="generation-panel-heading">
+                  <h2>Choose a card style</h2>
+                  <p className="wl-muted">Pick the kind of thinking you want to practise.</p>
+                </div>
+                <div className="generation-style-picker" role="group" aria-label="Card style">
+                  {styleOptions.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className="generation-choice"
+                      aria-pressed={style === option.value}
+                      onClick={() => { setStyle(option.value); clearResult(); }}
+                    >
+                      <strong>{option.title}</strong>
+                      <span>{option.description}</span>
+                    </button>
+                  ))}
+                </div>
+                <TextInput
+                  label="Maximum cards"
+                  type="number"
+                  min={1}
+                  max={12}
+                  value={count}
+                  onChange={(event) => { setCount(event.target.value); clearResult(); }}
+                  hint="A total limit across every source part, from 1 to 12."
+                />
+                {!validCount && <p className="wl-hint" role="status">Enter a total from 1 to 12.</p>}
+                <p className="wl-muted">
+                  Cards are checked for repeated questions and wait for your review before they can be studied.
+                  Each part reads up to {GENERATION_MAX_SCOPE_CHARS.toLocaleString("en-US")} characters; very long sources are sampled across up to 4 parts.
+                </p>
+              </Card>
             </>
           )}
+        </section>
 
-          {error && <ErrorMessage>{error}</ErrorMessage>}
-          <div>
-            <Button
-              disabled={
-                !canGenerate ||
-                busy ||
-                !validCount ||
-                (scopeMode === "section" && (!sectionId || scopedTooLarge)) ||
-                (scopeMode === "range" && !validRange)
-              }
-              onClick={() => void generate()}
-            >
-              {busy ? "Generating…" : "Generate cards for review"}
-            </Button>
-          </div>
-        </div>
-      </Card>
-
-      {busy && <p role="status" className="wl-muted">Generating cards from your selected material. This may take a little while.</p>}
+        <aside className="generation-layout__aside" aria-label="Generation summary">
+          <Card>
+            <div className="generation-summary">
+              <div className="generation-panel-heading">
+                <h2>Your deck setup</h2>
+                <p className="wl-muted">Check the destination and scope before you generate.</p>
+              </div>
+              <dl className="generation-summary__list">
+                <div className="generation-summary__item">
+                  <dt>Source</dt>
+                  <dd>{selectedSource?.title ?? "Choose a source"}</dd>
+                </div>
+                <div className="generation-summary__item">
+                  <dt>Destination deck</dt>
+                  <dd>{selectedDeckName}</dd>
+                </div>
+                <div className="generation-summary__item">
+                  <dt>Coverage</dt>
+                  <dd>{scopeSummary}</dd>
+                </div>
+                <div className="generation-summary__item">
+                  <dt>Card style and limit</dt>
+                  <dd>{selectedStyleName} · up to {validCount ? requestedCount : "—"}</dd>
+                </div>
+              </dl>
+              <p className="generation-summary__note">Generated cards are drafts. You’ll review them before they can be studied.</p>
+              {me.data && !me.data.aiUsage.configured && (
+                <p className="wl-hint">AI generation is not configured on this server.</p>
+              )}
+              {me.error && <ErrorMessage>{me.error}</ErrorMessage>}
+              <Button
+                className="generation-summary__button"
+                disabled={generationDisabled}
+                onClick={() => void generate()}
+              >
+                {busy ? "Generating…" : "Generate cards for review"}
+              </Button>
+              {busy && <p className="wl-muted" role="status">Generating from your selected material. This may take a little while.</p>}
+              {error && <ErrorMessage>{error}</ErrorMessage>}
+            </div>
+          </Card>
+        </aside>
+      </div>
 
       {summary && (
-        <Card>
-          <h2>{summary.failedParts.length > 0 ? "Generation partly complete" : "Generation complete"}</h2>
-          <p role="status">
-            {summary.cards.length} of {summary.requestedCount} requested cards created from {summary.candidatesReturned} suggestions.
-          </p>
+        <Card className="generation-result">
+          <div className="generation-panel-heading">
+            <h2>{summary.failedParts.length > 0 ? "Generation partly complete" : "Generation complete"}</h2>
+            <p role="status">
+              {summary.cards.length} of {summary.requestedCount} requested cards created from {summary.candidatesReturned} suggestions.
+            </p>
+          </div>
           {summary.failedParts.length > 0 && (
             <div role="alert">
               <p>{summary.failedParts.length} of {summary.totalParts} source parts failed. The cards from successful parts are saved.</p>

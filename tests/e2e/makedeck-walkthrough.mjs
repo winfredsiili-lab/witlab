@@ -59,8 +59,8 @@ const TEXT = "An availability zone is an isolated location within a region. Zone
 
 async function addSource(title, text) {
   await page.goto(`${BASE}/sources/new`);
-  await page.getByLabel("Title", { exact: true }).fill(title);
-  await page.getByLabel("Text", { exact: true }).fill(text);
+  await page.getByLabel("Source title", { exact: true }).fill(title);
+  await page.getByLabel("Paste your notes", { exact: true }).fill(text);
   await page.getByRole("button", { name: "Save source and continue" }).click();
   await page.waitForURL(/\/generate\?sourceId=/);
 }
@@ -68,7 +68,7 @@ async function addSource(title, text) {
 try {
   await addSource("Cloud basics", TEXT);
   await shot("make-1-form");
-  check("source import always continues to the shared review-first generator", await page.getByRole("heading", { name: "Generate cards" }).isVisible() && (await page.getByLabel(/Skip review/).count()) === 0);
+  check("source import always continues to the shared review-first generator", await page.getByRole("heading", { name: "Set up your cards" }).isVisible() && (await page.getByLabel(/Skip review/).count()) === 0);
   await page.getByRole("button", { name: "Generate cards for review" }).click();
   await page.getByText("2 of 6 requested cards created from 2 suggestions.").waitFor();
   await page.getByRole("link", { name: "Review 2 drafts" }).click();
@@ -110,7 +110,7 @@ try {
   const LONG = (TEXT + " ").repeat(130);
   const LONG_WITH_FAILURE = `${LONG.slice(0, 11000)} PART_FAIL ${LONG.slice(11011)}`;
   await addSource("Long source", LONG_WITH_FAILURE);
-  await page.getByLabel("Maximum cards to create").fill("5");
+  await page.getByLabel("Maximum cards").fill("5");
   expectChunkFailure = true;
   await page.getByRole("button", { name: "Generate cards for review" }).click();
   await page.getByText(/requested cards created from \d+ suggestions/).waitFor({ timeout: 60000 });
