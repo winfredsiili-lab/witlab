@@ -36,6 +36,9 @@ const noOverflow = () => page.evaluate(() => document.documentElement.scrollWidt
 try {
   // 1. A brand-new learner gets a clear starting path
   await page.goto(`${BASE}/`);
+  await page.getByRole("heading", { name: "Turn what you read into what you know." }).waitFor();
+  check("the public homepage explains WitLab", await page.getByRole("link", { name: "Create my first deck" }).isVisible());
+  await page.goto(`${BASE}/home`);
   await page.getByRole("heading", { name: "Start here" }).waitFor();
   check("new learner sees the Start here path", (await page.locator("ol.steps li").count()) === 4);
   check("no empty review/progress panels for a new learner", (await page.getByTestId("due-count").count()) === 0 && (await page.getByRole("heading", { name: "Progress", exact: true }).count()) === 0);
@@ -43,6 +46,10 @@ try {
   await page.goto(`${BASE}/progress`);
   await page.getByText("No cards to show progress for").waitFor();
   check("progress is honest when there is nothing to show", true);
+  await page.getByRole("link", { name: "WitLab home" }).click();
+  await page.getByRole("heading", { name: "Turn what you read into what you know." }).waitFor();
+  check("the app logo returns to the public homepage", new URL(page.url()).pathname === "/");
+  await page.goto(`${BASE}/home`);
 
   // 2. Settings persist and are used
   await page.getByRole("link", { name: "Settings" }).click();
@@ -86,7 +93,7 @@ try {
     await page.getByRole("button", { name: "Next card" }).click();
     void i;
   }
-  await page.goto(`${BASE}/`);
+  await page.goto(`${BASE}/home`);
   await page.getByTestId("resume-card").waitFor();
   check("Home offers to resume the unfinished session with its real count", /3 of 5 answered/.test(await page.getByTestId("resume-card").innerText()));
   check("Home greets the learner by name", await page.getByRole("heading", { name: "Welcome back, Ada" }).isVisible());

@@ -1,5 +1,5 @@
 import { createBrowserRouter, Outlet } from "react-router-dom";
-import { AuthProvider } from "../features/auth/AuthContext";
+import { AuthProvider, LocalDemoAuthProvider } from "../features/auth/AuthContext";
 import { LoginPage, RegisterPage, RequireAuth } from "../features/auth/AuthPages";
 import { AppLayout } from "../components/layout/AppLayout";
 import { BrowsePage } from "../pages/BrowsePage";
@@ -12,10 +12,28 @@ import { ProgressPage } from "../pages/ProgressPage";
 import { ReviewPage } from "../pages/ReviewPage";
 import { SettingsPage } from "../pages/SettingsPage";
 import { StudyPage } from "../pages/StudyPage";
+import { WelcomePage } from "../pages/WelcomePage";
 import { EmptyState } from "../components/feedback/Feedback";
+
+const localPreviewRoutes = import.meta.env.DEV
+  ? [
+      {
+        path: "/__preview/dashboard",
+        element: (
+          <LocalDemoAuthProvider>
+            <RequireAuth>
+              <AppLayout />
+            </RequireAuth>
+          </LocalDemoAuthProvider>
+        ),
+        children: [{ index: true, element: <HomePage demo /> }],
+      },
+    ]
+  : [];
 
 export const router = createBrowserRouter(
   [
+  ...localPreviewRoutes,
   {
     element: (
       <AuthProvider>
@@ -23,6 +41,7 @@ export const router = createBrowserRouter(
       </AuthProvider>
     ),
     children: [
+      { path: "/", element: <WelcomePage /> },
       { path: "/login", element: <LoginPage /> },
       { path: "/register", element: <RegisterPage /> },
       {
@@ -32,7 +51,7 @@ export const router = createBrowserRouter(
           </RequireAuth>
         ),
         children: [
-      { path: "/", element: <HomePage /> },
+      { path: "/home", element: <HomePage /> },
       { path: "/library", element: <LibraryPage /> },
       { path: "/browse", element: <BrowsePage /> },
       { path: "/progress", element: <ProgressPage /> },

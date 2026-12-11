@@ -20,6 +20,12 @@ interface AuthApi {
 
 const Ctx = createContext<AuthApi | null>(null);
 
+const localPreviewUser: AuthUser = {
+  id: "00000000-0000-4000-8000-000000000001",
+  email: "mutheu@example.test",
+  displayName: "Mutheu",
+};
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -59,6 +65,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   const value = useMemo(() => ({ state, setUser, signOut, forget, retry }), [state, setUser, signOut, forget, retry]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function LocalDemoAuthProvider({ children }: { children: ReactNode }) {
+  const [state, setState] = useState<AuthState>({ status: "signed-in", user: localPreviewUser });
+
+  const setUser = useCallback((user: AuthUser) => setState({ status: "signed-in", user }), []);
+  const forget = useCallback(() => setState({ status: "signed-out" }), []);
+  const signOut = useCallback(async () => setState({ status: "signed-out" }), []);
+  const retry = useCallback(() => setState({ status: "signed-in", user: localPreviewUser }), []);
+  const value = useMemo(() => ({ state, setUser, signOut, forget, retry }), [state, setUser, signOut, forget, retry]);
+
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

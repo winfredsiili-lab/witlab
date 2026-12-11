@@ -6,7 +6,7 @@ Current state: **Batches 1 to 7 complete**: all five study modes (Recall, Explai
 
 ## Try it (after Setup and Run below)
 
-Open http://localhost:5173, then:
+Open http://localhost:5173 to see the Welcome page. Select **Get started** to create an account or **Sign in** if you already have one. After signing in, the dashboard is available from **Home** in the app navigation; the WitLab logo returns to the Welcome page.
 
 1. **Library**: create a deck.
 2. In the deck, **create cards** (term/definition, short answer, multiple choice, or number).

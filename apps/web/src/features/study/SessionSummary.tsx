@@ -47,7 +47,7 @@ export function SessionSummary({ session }: { session: SessionDetail }) {
       {error && <ErrorMessage>{error}</ErrorMessage>}
       <div className="row">
         <Button onClick={() => void again()}>Study more</Button>
-        {session.deckId ? <Link to={`/decks/${session.deckId}`}>Back to deck</Link> : <Link to="/">Home</Link>}
+        {session.deckId ? <Link to={`/decks/${session.deckId}`}>Back to deck</Link> : <Link to="/home">Home</Link>}
       </div>
     </Card>
   );

@@ -160,7 +160,7 @@ await page.getByTestId("summary-counts").waitFor();
 check("a finished session survives a reload", true);
 
 // 7. Home: nothing due yet; then make cards due and review
-await page.goto(`${BASE}/`);
+await page.goto(`${BASE}/home`);
 await page.getByText(/Nothing is due right now/).waitFor();
 check("home says nothing is due right after studying (the wrong card is only due in 10 minutes)", true);
 await db.query("UPDATE card_review_state SET due_at = now() - interval '1 hour'");
