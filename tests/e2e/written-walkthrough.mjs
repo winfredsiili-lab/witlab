@@ -189,7 +189,7 @@ try {
 
   // Phone width
   await page.goto(`${BASE}/decks`).catch(() => undefined);
-  await page.goto(`${BASE}/`);
+  await page.goto(`${BASE}/home`);
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto(`${BASE}/library`);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);

@@ -3,8 +3,6 @@ import { Link, useNavigate } from "react-router-dom";
 import { ErrorMessage, Loading } from "../components/feedback/Feedback";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
-import { StateBar } from "../features/progress/StateSummary";
-import "../features/progress/progress.css";
 import "./home.css";
 import { useAsync } from "../hooks/useAsync";
 import { api } from "../services/api";
@@ -26,35 +24,85 @@ function StartHere() {
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: number; tone: string }) {
-  return (
-    <div className={`home-stat home-stat--${tone}`}>
-      <span className="home-stat__value">{value}</span>
-      <span className="home-stat__label">{label}</span>
-    </div>
-  );
-}
+const localPreviewData = {
+  me: {
+    id: "00000000-0000-4000-8000-000000000001",
+    email: "mutheu@example.test",
+    displayName: "Mutheu",
+    preferences: { sessionSize: 20, askConfidence: true },
+    aiUsage: { configured: true, usedToday: 3, dailyLimit: 20, evaluationsUsedToday: 2, evaluationDailyLimit: 20 },
+  },
+  sources: { items: [], total: 3 },
+  decks: {
+    items: [
+      {
+        id: "00000000-0000-4000-8000-000000000002",
+        title: "Cell Biology, Ch. 2â€“3",
+        description: null,
+        cardCount: 40,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-10T00:00:00.000Z",
+      },
+    ],
+    total: 4,
+  },
+  drafts: { items: [], total: 14 },
+  overview: { dueCount: 12, newCount: 4, eligibleCount: 40, nextDueAt: null },
+  active: {
+    items: [
+      {
+        id: "00000000-0000-4000-8000-000000000003",
+        mode: "recall" as const,
+        status: "active" as const,
+        deckId: "00000000-0000-4000-8000-000000000002",
+        deckTitle: "Cell Biology, Ch. 3â€“5",
+        startedAt: "2026-12-10T00:00:00.000Z",
+        endedAt: null,
+        total: 40,
+        answered: 18,
+      },
+      {
+        id: "00000000-0000-4000-8000-000000000004",
+        mode: "recall" as const,
+        status: "active" as const,
+        deckId: "00000000-0000-4000-8000-000000000005",
+        deckTitle: "Intro to Macroeconomics",
+        startedAt: "2026-12-09T00:00:00.000Z",
+        endedAt: null,
+        total: 40,
+        answered: 32,
+      },
+    ],
+  },
+} satisfies {
+  me: Awaited<ReturnType<typeof api.me>>;
+  sources: Awaited<ReturnType<typeof api.listSources>>;
+  decks: Awaited<ReturnType<typeof api.listDecks>>;
+  drafts: Awaited<ReturnType<typeof api.listDrafts>>;
+  overview: Awaited<ReturnType<typeof api.overview>>;
+  active: Awaited<ReturnType<typeof api.activeSessions>>;
+};
 
-export function HomePage() {
+export function HomePage({ demo = false }: { demo?: boolean } = {}) {
   const navigate = useNavigate();
-  const me = useAsync(() => api.me(), []);
-  const sources = useAsync(() => api.listSources(), []);
-  const decks = useAsync(() => api.listDecks(), []);
-  const drafts = useAsync(() => api.listDrafts(), []);
-  const overview = useAsync(() => api.overview(), []);
-  const active = useAsync(() => api.activeSessions(), []);
-  const progress = useAsync(() => api.progress(), []);
+  const me = useAsync(() => (demo ? Promise.resolve(localPreviewData.me) : api.me()), [demo]);
+  const sources = useAsync(() => (demo ? Promise.resolve(localPreviewData.sources) : api.listSources()), [demo]);
+  const decks = useAsync(() => (demo ? Promise.resolve(localPreviewData.decks) : api.listDecks()), [demo]);
+  const drafts = useAsync(() => (demo ? Promise.resolve(localPreviewData.drafts) : api.listDrafts()), [demo]);
+  const overview = useAsync(() => (demo ? Promise.resolve(localPreviewData.overview) : api.overview()), [demo]);
+  const active = useAsync(() => (demo ? Promise.resolve(localPreviewData.active) : api.activeSessions()), [demo]);
   const [error, setError] = useState<string | null>(null);
 
-  const ready = [sources, decks, drafts, overview, active, progress].every((r) => !r.loading || r.data || r.error);
-  const loadError = [sources, decks, drafts, overview, active, progress].find((r) => r.error)?.error;
+  const homeData = [sources, decks, drafts, overview, active];
+  const ready = homeData.every((result) => !result.loading || result.data || result.error);
+  const loadError = homeData.find((result) => result.error)?.error;
   const isNew = (sources.data?.total ?? 0) === 0 && (decks.data?.total ?? 0) === 0;
   const due = overview.data?.dueCount ?? 0;
   const draftCount = drafts.data?.total ?? 0;
-  const resume = active.data?.items[0];
-  const name = me.data?.displayName;
-  const deckCount = decks.data?.total ?? 0;
-  const sourceCount = sources.data?.total ?? 0;
+  const sessions = active.data?.items ?? [];
+  const deckItems = decks.data?.items ?? [];
+  const name = me.data?.displayName ?? "there";
+  const initial = name.charAt(0).toUpperCase();
 
   async function startReview() {
     setError(null);
@@ -66,143 +114,169 @@ export function HomePage() {
   }
 
   return (
-    <div className="stack home">
-      <section className="home-hero">
-        <span className="home-eyebrow">WitLab · study dashboard</span>
-        <h1 className="home-title">{name ? `Welcome back, ${name}` : "WitLab"}</h1>
-        <p className="home-lede">
-          Turn what you are learning into cards you can recall, and review them on a schedule.
-        </p>
-        <div className="home-actions">
-          {!isNew && due > 0 && (
-            <Button onClick={() => void startReview()}>Start review · {due}</Button>
-          )}
-          <Link className="wl-button wl-button--secondary" to="/sources/new">
-            Make a deck
-          </Link>
-          {!isNew && draftCount > 0 && (
-            <Link className="wl-button wl-button--secondary" to="/review">
-              Review drafts · {draftCount}
-            </Link>
-          )}
-          {!isNew && resume && (
-            <Link className="wl-button wl-button--secondary" to={`/study/${resume.id}`}>
-              Resume session
-            </Link>
-          )}
-        </div>
-
-        {!isNew && ready && (
-          <div className="home-stats">
-            <Stat label="Due now" value={due} tone="due" />
-            <Stat label="Drafts" value={draftCount} tone="drafts" />
-            <Stat label="Decks" value={deckCount} tone="decks" />
-            <Stat label="Sources" value={sourceCount} tone="sources" />
+    <div className={`home${demo ? " home--preview" : ""}`}>
+      <header className="home-header">
+        <div className="home-greeting">
+          <span className="home-avatar" aria-hidden="true">{initial}</span>
+          <div className="home-greeting__copy">
+            <span className="home-mobile-eyebrow">Welcome back</span>
+            <h1 className="home-title">Hello, {name}</h1>
+            <p className="home-header-lede">Here is what is worth your time today.</p>
           </div>
-        )}
-      </section>
+        </div>
+        <div className="home-header-tools">
+          {demo && <span className="home-preview-notice" role="status">Local preview</span>}
+          <Link className="home-search" to={demo ? "/__preview/dashboard" : "/browse"} aria-label="Search decks and sources">
+            <IconSearch />
+            <span>Search decks and sources</span>
+          </Link>
+        </div>
+      </header>
+
       {!ready && <Loading />}
       {loadError && <ErrorMessage>{loadError}</ErrorMessage>}
       {error && <ErrorMessage>{error}</ErrorMessage>}
 
-      {ready && isNew && <StartHere />}
-
-      {ready && !isNew && (
-        <div className="home-grid">
-          {resume && (
-            <Card data-testid="resume-card" className="home-card home-card--accent">
-              <span className="home-card__kicker">Continue</span>
-              <h2>Session in progress</h2>
-              <p>
-                You have a session in progress{resume.deckTitle ? ` in “${resume.deckTitle}”` : ""}: {" "}
-                {resume.answered} of {resume.total} answered.
-              </p>
-              <div><Link to={`/study/${resume.id}`}>Resume session</Link></div>
-            </Card>
-          )}
-
-          <Card className="home-card home-card--accent">
-            <span className="home-card__kicker">Due for review</span>
-            <div className="home-due-row">
-              {due > 0 ? (
-                <>
-                  <span className="home-card__big" data-testid="due-count">{due}</span>
-                  <span className="wl-muted">card{due === 1 ? "" : "s"} due</span>
-                </>
-              ) : (
-                <span className="home-card__big">0</span>
-              )}
+      {ready && (
+        <section className="home-overview" aria-label="Today's study tasks">
+          <Card className="home-due-card">
+            <div className="home-card-heading">
+              <span>Due for review</span>
+              <span className="home-today">Today</span>
             </div>
-            {due > 0 ? (
-              <>
-                <p className="wl-muted">This starts a Recall review. To practise Explain, Connections or Apply, open a deck and choose the mode.</p>
-                <div><Button onClick={() => void startReview()}>Start review</Button></div>
-              </>
-            ) : (
-              <p className="wl-muted">
-                Nothing is due right now.{" "}
-                {overview.data?.nextDueAt ? `Your next review is ${new Date(overview.data.nextDueAt).toLocaleString()}.` : "Study a deck and the cards you practise will come back here when they are due."}
-              </p>
+            <div className="home-due-main">
+              <div className="home-due-ring" role="img" aria-label={`${due} cards due`}>
+                <span className="home-due-ring__center">
+                  <strong data-testid="due-count">{due}</strong>
+                  <small>cards due</small>
+                </span>
+              </div>
+              <div className="home-due-copy">
+                <h2>
+                  {due > 0
+                    ? `${due} ${due === 1 ? "idea is" : "ideas are"} ready to come back.`
+                    : "You are all caught up."}
+                </h2>
+                <p className="home-due-description">
+                  {due > 0
+                    ? "Review the ideas you have already learned and keep them fresh."
+                    : "Study a deck and the cards you practise will return when they are due."}
+                </p>
+              </div>
+            </div>
+            <div className="home-due-actions">
+              {due > 0 ? (
+                <Button disabled={demo} onClick={() => void startReview()}>
+                  Start review <IconArrow />
+                </Button>
+              ) : (
+                <Link className="wl-button wl-button--primary" to={demo ? "/__preview/dashboard" : "/library"}>
+                  See library <IconArrow />
+                </Link>
+              )}
+              <Link className="home-secondary-link" to={demo ? "/__preview/dashboard" : "/progress"}>Why these cards?</Link>
+            </div>
+          </Card>
+
+          <Link className="home-create-card" to={demo ? "/__preview/dashboard" : "/sources/new"}>
+            <span className="home-create-icon" aria-hidden="true"><IconUpload /></span>
+            <span className="home-create-copy">
+              <strong>Make new study material</strong>
+              <span className="home-create-copy__desktop">Import a PDF or paste notes, then choose what to turn into cards.</span>
+              <span className="home-create-copy__mobile">Import a PDF or paste notes.</span>
+            </span>
+            <span className="home-create-chevron" aria-hidden="true"><IconChevron /></span>
+            <span className="home-create-action">Import material <IconArrow /></span>
+          </Link>
+        </section>
+      )}
+
+      {ready && isNew ? (
+        <StartHere />
+      ) : ready && (
+        <section className="home-resume" aria-labelledby="home-resume-title">
+          <div className="home-section-heading">
+            <h2 id="home-resume-title">Pick up where you left off</h2>
+            <Link to={demo ? "/__preview/dashboard" : "/library"}>See library</Link>
+          </div>
+          <div className="home-resume-grid">
+            {sessions.slice(0, 2).map((session, index) => (
+              <Link
+                key={session.id}
+                className={`home-session-card home-session-card--${index === 0 ? "peach" : "mint"}`}
+                to={demo ? "/__preview/dashboard" : `/study/${session.id}`}
+              >
+                <span className="home-session-badges">
+                  <span>{session.mode.charAt(0).toUpperCase() + session.mode.slice(1)}</span>
+                  <span>{session.status === "active" ? "In progress" : "Paused"}</span>
+                </span>
+                <strong>{session.deckTitle ?? "Untitled deck"}</strong>
+                <span>{session.answered} of {session.total} cards seen</span>
+              </Link>
+            ))}
+
+            {sessions.length === 0 && deckItems.slice(0, 2).map((deck, index) => (
+              <Link
+                key={deck.id}
+                className={`home-session-card home-session-card--${index === 0 ? "peach" : "mint"}`}
+                to={demo ? "/__preview/dashboard" : `/decks/${deck.id}`}
+              >
+                <span className="home-session-badges">
+                  <span>Deck</span>
+                  <span>Ready to study</span>
+                </span>
+                <strong>{deck.title}</strong>
+                <span>{deck.cardCount} cards</span>
+              </Link>
+            ))}
+
+            {draftCount > 0 && (
+              <Link className="home-drafts-card" data-testid="drafts-card" to={demo ? "/__preview/dashboard" : "/review"}>
+                <span className="home-drafts-card__eyebrow">Drafts waiting</span>
+                <strong>{draftCount} cards need your review</strong>
+                <span>Review drafts <IconArrow /></span>
+              </Link>
             )}
-          </Card>
 
-          {draftCount > 0 && (
-            <Card data-testid="drafts-card" className="home-card">
-              <span className="home-card__kicker">Drafts</span>
-              <h2>Waiting for review</h2>
-              <p>{draftCount} generated card{draftCount === 1 ? "" : "s"} waiting for your review.</p>
-              <Link to="/review">Review drafts</Link>
-            </Card>
-          )}
-
-          <Card className="home-card">
-            <span className="home-card__kicker">Decks</span>
-            <h2>Your decks</h2>
-            {(decks.data?.items.length ?? 0) === 0 ? (
-              <p className="wl-muted">No decks yet. <Link to="/library">Create one</Link>{draftCount > 0 ? " or approve drafts into a new deck." : "."}</p>
-            ) : (
-              <>
-                {decks.data!.items[0] && (
-                  <div className="home-deck-spotlight">
-                    <div className="stack-sm" style={{ flex: 1 }}>
-                      <Link to={`/decks/${decks.data!.items[0].id}`} className="home-deck-spotlight__title">{decks.data!.items[0].title}</Link>
-                      <span className="wl-muted">{decks.data!.items[0].cardCount} card{decks.data!.items[0].cardCount === 1 ? "" : "s"}</span>
-                    </div>
-                    <Link to={`/decks/${decks.data!.items[0].id}`}><Button variant="secondary">Study</Button></Link>
-                  </div>
-                )}
-                <ul className="list">
-                  {decks.data!.items.slice(1, 5).map((d) => (
-                    <li key={d.id} className="list-item">
-                      <Link to={`/decks/${d.id}`}>{d.title}</Link>
-                      <span className="wl-muted">{d.cardCount} card{d.cardCount === 1 ? "" : "s"}</span>
-                    </li>
-                  ))}
-                </ul>
-              </>
+            {sessions.length === 0 && deckItems.length === 0 && draftCount === 0 && (
+              <p className="home-resume-empty">Your recent decks and drafts will show up here.</p>
             )}
-          </Card>
-
-          {progress.data && progress.data.totalCards > 0 && (
-            <Card className="home-card">
-              <span className="home-card__kicker">Progress</span>
-              <h2>Progress</h2>
-              <StateBar states={progress.data.states} total={progress.data.totalCards} />
-              <p className="wl-muted">
-                {progress.data.states.established} holding up · {progress.data.states.learning} learning · {progress.data.states.struggling} need work · {progress.data.states.never} not practised.
-              </p>
-              <Link to="/progress">See the evidence</Link>
-            </Card>
-          )}
-
-          <Card className="home-card">
-            <span className="home-card__kicker">Sources</span>
-            <h2>Sources</h2>
-            <p className="wl-muted">{sources.data?.total ?? 0} source{(sources.data?.total ?? 0) === 1 ? "" : "s"}.</p>
-            <Link to="/sources/new">Make a deck</Link>
-          </Card>
-        </div>
+          </div>
+        </section>
       )}
     </div>
+  );
+}
+
+function IconSearch() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-4-4" />
+    </svg>
+  );
+}
+
+function IconUpload() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v4h16v-4" />
+    </svg>
+  );
+}
+
+function IconArrow() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 12h14m-6-6 6 6-6 6" />
+    </svg>
+  );
+}
+
+function IconChevron() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m9 18 6-6-6-6" />
+    </svg>
   );
 }

@@ -100,7 +100,7 @@ export function StudyPage() {
 
       {!session.current && !feedback && session.status === "active" && (
         <p className="wl-muted">
-          Nothing left to answer. <Link to="/">Go home</Link>
+          Nothing left to answer. <Link to="/home">Go home</Link>
         </p>
       )}
     </div>
