@@ -66,28 +66,27 @@ try {
   await page.getByRole("button", { name: "Create deck" }).click();
   await page.waitForURL(/\/decks\//);
 
-  await page.goto(`${BASE}/sources/new`);
+  await page.getByRole("link", { name: "Add a new source" }).click();
   await page.getByLabel("Title", { exact: true }).fill("Cloud notes");
   await page.getByLabel("Text", { exact: true }).fill("An availability zone is an isolated location within a region. Zones have independent power, cooling and networking. A virtual machine is an emulation of a physical computer.");
-  await page.getByLabel("Write cards from this source with AI").uncheck({ timeout: 1500 }).catch(() => {});
-  await page.getByRole("button", { name: "Add source" }).click();
-  await page.waitForURL(/\/sources\/[0-9a-f-]{36}$/);
-  await page.getByLabel("Kind of cards").selectOption("explain");
-  await page.getByRole("button", { name: "Generate cards" }).click();
-  await page.getByText("2 drafts created from 2 suggestions.").waitFor();
+  await page.getByRole("button", { name: "Save source and continue" }).click();
+  await page.waitForURL(/\/generate\?sourceId=/);
+  await page.getByLabel("Card style").selectOption("explain");
+  await page.getByRole("button", { name: "Generate cards for review" }).click();
+  await page.getByText("2 of 6 requested cards created from 2 suggestions.").waitFor();
   const drafts = (await db.query("SELECT card_type, learning_mode, status, rubric FROM cards")).rows;
   check("two written-answer drafts in Explain mode with criteria", drafts.length === 2 && drafts.every((d) => d.card_type === "open_ended" && d.learning_mode === "explain" && d.status === "draft" && d.rubric.criteria.length >= 1));
 
-  await page.getByRole("link", { name: "review screen" }).click();
+  await page.getByRole("link", { name: "Review 2 drafts" }).click();
   await page.getByTestId("review-draft").nth(1).waitFor();
   check("review screen shows the criteria and mode", (await page.getByText(/Criteria: mentions independent power/).count()) === 1 && (await page.getByText(/explain mode/).count()) >= 1);
   await shot("wr-1-review");
-  await page.getByLabel("Put approved cards in").selectOption({ label: "Written practice" });
+  await page.getByLabel("Approval destination").selectOption({ label: "Use each draft’s intended deck" });
   await page.getByRole("button", { name: "Select all" }).click();
   await page.getByRole("button", { name: /Approve selected \(2\)/ }).click();
   await page.getByText(/Approved 2 cards and added to “Written practice”/).waitFor();
 
-  await page.getByRole("link", { name: "Open the deck" }).click();
+  await page.getByRole("link", { name: "Open “Written practice”" }).click();
   await page.getByTestId("deck-overview").filter({ hasText: "0 studyable in Recall" }).waitFor();
   check("Recall does not offer written-answer cards", await page.getByRole("button", { name: "Start studying" }).isDisabled());
   await page.locator("details").filter({ hasText: "Study mode:" }).evaluate((d) => { d.open = true; });

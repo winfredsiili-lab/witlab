@@ -55,24 +55,25 @@ try {
   await page.getByRole("button", { name: "Create deck" }).click();
   await page.waitForURL(/\/decks\//);
 
-  await page.goto(`${BASE}/sources/new`);
+  await page.getByRole("link", { name: "Add a new source" }).click();
   await page.getByLabel("Title", { exact: true }).fill("Cloud notes");
   await page.getByLabel("Text", { exact: true }).fill("An availability zone is an isolated location within a region. Zones have independent power, cooling and networking. A virtual machine is an emulation of a physical computer.");
-  await page.getByLabel("Write cards from this source with AI").uncheck({ timeout: 1500 }).catch(() => {});
-  await page.getByRole("button", { name: "Add source" }).click();
-  await page.waitForURL(/\/sources\/[0-9a-f-]{36}$/);
-  await page.getByRole("button", { name: "Generate cards" }).click();
-  await page.getByText("3 drafts created from 3 suggestions.").waitFor();
+  await page.getByRole("button", { name: "Save source and continue" }).click();
+  await page.waitForURL(/\/generate\?sourceId=/);
+  check("deck destination is carried into shared generation", (await page.getByLabel("Deck for these cards").inputValue()) !== "new");
+  await page.getByRole("button", { name: "Generate cards for review" }).click();
+  await page.getByText("3 of 6 requested cards created from 3 suggestions.").waitFor();
   check("three drafts generated", true);
 
   // Nothing studyable yet
   check("drafts are not in any deck or study queue", (await one("SELECT count(*)::int n FROM deck_cards")).n === 0 && (await one("SELECT count(*)::int n FROM cards WHERE status='approved'")).n === 0);
 
   // Review screen
-  await page.getByRole("link", { name: "review screen" }).click();
+  await page.getByRole("link", { name: "Review 3 drafts" }).click();
   await page.getByRole("heading", { name: "Review drafts" }).waitFor();
   await page.getByTestId("review-draft").nth(2).waitFor();
   check("review screen lists the three drafts with their quotes", (await page.getByTestId("review-draft").count()) === 3 && (await page.getByText(/“Zones have independent power/).count()) === 1);
+  check("each draft displays its intended deck", (await page.getByText("Intended deck: Cloud basics").count()) === 3);
   check("approve buttons are disabled until something is selected", await page.getByRole("button", { name: /Approve selected \(0\)/ }).isDisabled());
   await shot("rev-1-queue");
 
@@ -94,7 +95,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="review-draft"]').length === 2);
   check("one draft rejected and gone from the queue", true);
 
-  await page.getByLabel("Put approved cards in").selectOption({ label: "Cloud basics" });
+  await page.getByLabel("Approval destination").selectOption({ label: "Use each draft’s intended deck" });
   await page.getByRole("button", { name: "Select all" }).click();
   await page.getByRole("button", { name: /Approve selected \(2\)/ }).click();
   await page.getByText(/Approved 2 cards and added them to “Cloud basics”/).waitFor();

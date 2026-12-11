@@ -20,7 +20,19 @@ const TYPE_NAMES: Record<string, string> = {
   open_ended: "Written answer",
 };
 
-function DraftRow({ card, checked, onToggle, onSaved }: { card: CardData; checked: boolean; onToggle: () => void; onSaved: () => void }) {
+function DraftRow({
+  card,
+  intendedDeck,
+  checked,
+  onToggle,
+  onSaved,
+}: {
+  card: CardData;
+  intendedDeck: string;
+  checked: boolean;
+  onToggle: () => void;
+  onSaved: () => void;
+}) {
   const [editing, setEditing] = useState(false);
   const ref = card.sourceRefs[0];
   const spec = card.answerSpec as { choices?: string[]; correctIndex?: number; value?: number; tolerance?: number } | null;
@@ -50,6 +62,7 @@ function DraftRow({ card, checked, onToggle, onSaved }: { card: CardData; checke
             {TYPE_NAMES[card.cardType]}{card.learningMode ? ` (${card.learningMode} mode)` : ""}
             {ref ? ` · from ${ref.sourceTitle}${ref.pageStart ? `, page ${ref.pageStart}` : ""}` : ""}
           </span>
+          <span className="wl-muted">Intended deck: {intendedDeck}</span>
           {ref && !editing && <blockquote className="wl-muted" style={{ margin: 0 }}>“{ref.excerpt}”</blockquote>}
         </span>
       </label>
@@ -165,13 +178,14 @@ export function ReviewPage() {
               <option key={s.id} value={s.id}>{s.title}</option>
             ))}
           </Select>
-          <Select label="Put approved cards in" value={deckId} onChange={(e) => setDeckId(e.target.value)}>
+          <Select label="Approval destination" value={deckId} onChange={(e) => setDeckId(e.target.value)}>
             <option value="auto">Use each draft’s intended deck</option>
             {decks.data?.items.map((d) => (
               <option key={d.id} value={d.id}>{d.title}</option>
             ))}
           </Select>
         </div>
+        <p className="wl-muted">Each draft shows its intended deck below. Choose a different destination above only if you want to move the selected drafts.</p>
         <div className="row">
           <Button variant="secondary" disabled={items.length === 0} onClick={() => setSelected(new Set(chosen.length === items.length ? [] : items.map((c) => c.id)))}>
             {chosen.length === items.length && items.length > 0 ? "Clear selection" : "Select all"}
@@ -197,12 +211,21 @@ export function ReviewPage() {
         {drafts.loading && !drafts.data && <Loading />}
         {drafts.error && <ErrorMessage>{drafts.error}</ErrorMessage>}
         {drafts.data && items.length === 0 && (
-          <EmptyState title="Nothing to review">Make cards from a source and they will appear here. <Link to="/sources/new">Make a deck</Link></EmptyState>
+          <EmptyState title="Nothing to review">Generate cards from a source and they will appear here. <Link to="/sources/new">Add source material</Link></EmptyState>
         )}
         {items.length > 0 && (
           <ul className="list">
             {items.map((c) => (
-              <DraftRow key={c.id} card={c} checked={selected.has(c.id)} onToggle={() => toggle(c.id)} onSaved={() => drafts.reload()} />
+              <DraftRow
+                key={c.id}
+                card={c}
+                intendedDeck={c.targetDeckId
+                  ? decks.data?.items.find((deck) => deck.id === c.targetDeckId)?.title ?? "Selected deck"
+                  : `New deck “${c.sourceRefs[0]?.sourceTitle ?? "My cards"}” on approval`}
+                checked={selected.has(c.id)}
+                onToggle={() => toggle(c.id)}
+                onSaved={() => drafts.reload()}
+              />
             ))}
           </ul>
         )}

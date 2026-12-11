@@ -10,7 +10,7 @@ export function AppLayout() {
   const isPreview = pathname.startsWith("/__preview/");
   const homePath = isPreview ? "/__preview/dashboard" : "/home";
   useEffect(() => {
-    const names: Record<string, string> = { "/home": "Home", "/library": "Library", "/review": "To review", "/browse": "Read through", "/progress": "Progress", "/settings": "Settings", "/sources/new": "Make a deck" };
+    const names: Record<string, string> = { "/home": "Home", "/library": "Library", "/review": "To review", "/browse": "Read through", "/progress": "Progress", "/settings": "Settings", "/sources/new": "Add source material", "/generate": "Generate cards" };
     const section = isPreview ? "Home" : names[pathname] ?? (pathname.startsWith("/study") ? "Studying" : pathname.startsWith("/decks") ? "Deck" : pathname.startsWith("/sources") ? "Source" : "WitLab");
     document.title = section === "WitLab" ? "WitLab" : `${section} · WitLab`;
   }, [pathname, isPreview]);

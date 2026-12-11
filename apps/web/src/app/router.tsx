@@ -6,6 +6,7 @@ import { BrowsePage } from "../pages/BrowsePage";
 import { DeckPage } from "../pages/DeckPage";
 import { HomePage } from "../pages/HomePage";
 import { LibraryPage } from "../pages/LibraryPage";
+import { GeneratePage } from "../pages/GeneratePage";
 import { NewSourcePage } from "../pages/NewSourcePage";
 import { SourcePage } from "../pages/SourcePage";
 import { ProgressPage } from "../pages/ProgressPage";
@@ -57,6 +58,7 @@ export const router = createBrowserRouter(
       { path: "/progress", element: <ProgressPage /> },
       { path: "/settings", element: <SettingsPage /> },
       { path: "/review", element: <ReviewPage /> },
+      { path: "/generate", element: <GeneratePage /> },
       { path: "/sources/new", element: <NewSourcePage /> },
       { path: "/sources/:sourceId", element: <SourcePage /> },
       { path: "/decks/:deckId", element: <DeckPage /> },

@@ -137,7 +137,7 @@ Real authentication (replace the dev stub), a live-AI tuning pass, the React Rou
 - [x] Real accounts: register, sign in/out, change password, sign out everywhere, delete account (migration 0006). 
 - [x] Edit approved cards of every type (study mode of written cards too) from the Library and Review.
 - [x] Library tabs: Cards & decks, To review (n), Read through (browse without being tested).
-- [x] One-step **Make a deck** (source + AI cards + deck); optional **Skip review** (off by default); automatic deck per source on approve.
+- [x] Shared **Generate cards** flow for source, destination deck, scope, style, and total limit; generated cards always go through review before approval.
 - [x] Study mode collapsed under the deck's Start button (Recall by default).
 - [x] Generation prompt tightened (standalone questions, no "according to the passage", no duplicates, better distractors). **Not validated against a real model.**
 - [x] Visual pass with light and dark themes.

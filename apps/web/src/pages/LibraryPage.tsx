@@ -106,7 +106,7 @@ export function LibraryPage() {
       <Card>
         <div className="row-between">
           <h2>Sources</h2>
-          <Link to="/sources/new">Make a deck from a source</Link>
+          <Link to="/sources/new">Add source material</Link>
         </div>
         {sources.loading && <Loading />}
         {sources.error && <ErrorMessage>{sources.error}</ErrorMessage>}
