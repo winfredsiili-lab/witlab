@@ -8,6 +8,7 @@ import { Select } from "../components/ui/Field";
 import { ensureDeckByTitle } from "../features/decks/autoDeck";
 import { LibraryTabs } from "../features/cards/LibraryTabs";
 import { CardEditor } from "../features/cards/CardEditor";
+import { GenerationSteps } from "../features/decks/GenerationSteps";
 import { useAsync } from "../hooks/useAsync";
 import { api } from "../services/api";
 import { messageOf } from "../services/apiClient";
@@ -165,6 +166,7 @@ export function ReviewPage() {
   return (
     <div className="stack">
       <h1>Review drafts</h1>
+      <GenerationSteps current="review" />
       <LibraryTabs />
       <p className="wl-muted">
         AI-generated cards wait here. Nothing is studied until you approve it. Check each card against the quoted passage.

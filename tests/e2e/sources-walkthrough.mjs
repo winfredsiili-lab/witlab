@@ -69,8 +69,8 @@ const shot = (name) => page.screenshot({ path: `${SP}/${name}.png`, fullPage: tr
 
 async function addText(title, text) {
   await page.goto(`${BASE}/sources/new`);
-  await page.getByLabel("Title", { exact: true }).fill(title);
-  await page.getByLabel("Text", { exact: true }).fill(text);
+  await page.getByLabel("Source title", { exact: true }).fill(title);
+  await page.getByLabel("Paste your notes", { exact: true }).fill(text);
   await page.getByRole("button", { name: "Save source and continue" }).click();
   await page.waitForURL(/\/generate\?sourceId=/);
   await page.getByLabel("Source material").waitFor();
@@ -83,12 +83,12 @@ try {
   check("library starts with no sources", true);
   await addText("Cloud notes", "# Zones\nAn availability zone is an isolated location within a region. Zones have independent power, cooling and networking.\n# Machines\nA virtual machine is an emulation of a physical computer.\n");
   check("text source is ready", await page.getByText("ready", { exact: true }).first().isVisible());
-  await page.getByLabel("Part of the source").locator('option[value="section"]').waitFor();
-  await page.getByLabel("Part of the source").selectOption("section");
+  await page.getByRole("button", { name: "Section" }).waitFor();
+  await page.getByRole("button", { name: "Section" }).click();
   await page.getByRole("option", { name: /Zones/ }).waitFor();
   const options = await page.getByLabel("Section").locator("option").allTextContents();
   check("headings offered as sections", options.some((o) => o.includes("Zones")) && options.some((o) => o.includes("Machines")), options.join(" | "));
-  await page.getByLabel("Part of the source").selectOption("all");
+  await page.getByRole("button", { name: "Whole source" }).click();
   await page.getByRole("button", { name: "Generate cards for review" }).click();
   await page.getByText("2 of 6 requested cards created from 3 suggestions.").waitFor();
   check("two drafts created; the ungrounded suggestion was dropped", true);
@@ -123,18 +123,30 @@ try {
   await page.getByRole("heading", { name: "outline" }).waitFor();
   check("PDF imported: 6 pages shown", await page.getByText(/PDF, 6 pages/).first().isVisible());
   await page.goto(`${BASE}/generate?sourceId=${pdfId}`);
-  await page.getByLabel("Part of the source").locator('option[value="section"]').waitFor();
-  await page.getByLabel("Part of the source").selectOption("section");
+  await page.getByRole("button", { name: "Section" }).waitFor();
+  await page.getByRole("button", { name: "Section" }).click();
   await page.getByRole("option", { name: /Chapter 3/ }).waitFor();
   const secs = await page.getByLabel("Section").locator("option").allTextContents();
-  check("PDF bookmarks offered as sections with page ranges", secs.some((o) => o.includes("Chapter 3") && o.includes("p. 4–6")), secs.join(" | "));
+  check("PDF bookmarks offered as sections with page ranges", secs.some((o) => o.includes("Chapter 3") && o.includes("pages 4–6")), secs.join(" | "));
   await page.getByLabel("Section").selectOption({ label: secs.find((o) => o.includes("Chapter 3")) });
+  await page.getByRole("button", { name: "Page range" }).click();
+  check(
+    "PDF page-range controls default to the full document",
+    await page.getByLabel("From page").inputValue() === "1" && await page.getByLabel("To page").inputValue() === "6",
+  );
+  await page.getByLabel("From page").fill("4");
+  await page.getByLabel("To page").fill("6");
   await page.getByRole("button", { name: "Generate cards for review" }).click();
   await page.getByText("1 of 6 requested cards created from 1 suggestion.").waitFor();
   await page.getByRole("link", { name: "Review 1 draft" }).click();
   await page.getByTestId("review-draft").getByText(/page 5/).waitFor();
   check("PDF draft shows its page", true);
   await shot("src-2-pdf");
+  await page.goto(`${BASE}/generate?sourceId=${pdfId}`);
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.getByRole("button", { name: "Page range" }).click();
+  check("PDF page-range controls fit on a phone", !(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)));
+  await page.setViewportSize({ width: 1100, height: 900 });
 
   // 3. Scanned PDF: honest failure
   await page.goto(`${BASE}/sources/new`);
