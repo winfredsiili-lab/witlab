@@ -71,10 +71,9 @@ async function addText(title, text) {
   await page.goto(`${BASE}/sources/new`);
   await page.getByLabel("Title", { exact: true }).fill(title);
   await page.getByLabel("Text", { exact: true }).fill(text);
-  await page.getByLabel("Write cards from this source with AI").uncheck({ timeout: 1500 }).catch(() => {});
-  await page.getByRole("button", { name: "Add source" }).click();
-  await page.waitForURL(/\/sources\/[0-9a-f-]{36}$/);
-  await page.getByRole("heading", { name: title }).waitFor();
+  await page.getByRole("button", { name: "Save source and continue" }).click();
+  await page.waitForURL(/\/generate\?sourceId=/);
+  await page.getByLabel("Source material").waitFor();
 }
 
 try {
@@ -84,15 +83,18 @@ try {
   check("library starts with no sources", true);
   await addText("Cloud notes", "# Zones\nAn availability zone is an isolated location within a region. Zones have independent power, cooling and networking.\n# Machines\nA virtual machine is an emulation of a physical computer.\n");
   check("text source is ready", await page.getByText("ready", { exact: true }).first().isVisible());
-  await page.getByLabel("What to read").selectOption("section");
+  await page.getByLabel("Part of the source").locator('option[value="section"]').waitFor();
+  await page.getByLabel("Part of the source").selectOption("section");
+  await page.getByRole("option", { name: /Zones/ }).waitFor();
   const options = await page.getByLabel("Section").locator("option").allTextContents();
   check("headings offered as sections", options.some((o) => o.includes("Zones")) && options.some((o) => o.includes("Machines")), options.join(" | "));
-  await page.getByLabel("What to read").selectOption("all");
-  await page.getByRole("button", { name: "Generate cards" }).click();
-  await page.getByText("2 drafts created from 3 suggestions.").waitFor();
+  await page.getByLabel("Part of the source").selectOption("all");
+  await page.getByRole("button", { name: "Generate cards for review" }).click();
+  await page.getByText("2 of 6 requested cards created from 3 suggestions.").waitFor();
   check("two drafts created; the ungrounded suggestion was dropped", true);
   await page.getByText("1 suggestion dropped").click();
   check("the dropped suggestion and its reason are visible", await page.getByText(/does not appear in the selected source text/).isVisible());
+  await page.getByRole("link", { name: "Review 2 drafts" }).click();
   const drafts = page.getByTestId("draft");
   await drafts.nth(1).waitFor();
   check("two drafts are listed with their source quote", (await drafts.count()) === 2 && (await drafts.getByText(/“An availability zone is an isolated location within a region\.”/).count()) === 1 && (await drafts.getByText(/“Zones have independent power/).count()) === 1);
@@ -101,10 +103,12 @@ try {
   // Drafts do nothing until approved: not in the card list as approved, not addable to a deck
   const approvedBefore = (await db.query("SELECT count(*)::int n FROM cards WHERE status='approved'")).rows[0].n;
   check("nothing is approved yet", approvedBefore === 0);
-  await drafts.first().getByRole("button", { name: "Approve" }).click();
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="draft"]').length === 1);
-  await drafts.first().getByRole("button", { name: "Reject" }).click();
-  await page.getByText("No drafts").waitFor();
+  await drafts.first().getByLabel(/Select:/).check();
+  await page.getByRole("button", { name: "Approve selected (1)" }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="review-draft"]').length === 1);
+  await page.getByTestId("review-draft").first().getByLabel(/Select:/).check();
+  await page.getByRole("button", { name: "Reject selected (1)" }).click();
+  await page.getByText("Nothing to review").waitFor();
   const st = (await db.query("SELECT status, count(*)::int n FROM cards GROUP BY status ORDER BY status")).rows;
   check("one approved, one rejected", JSON.stringify(st) === JSON.stringify([{ status: "approved", n: 1 }, { status: "rejected", n: 1 }]), JSON.stringify(st));
 
@@ -112,18 +116,23 @@ try {
   await page.goto(`${BASE}/sources/new`);
   await page.getByLabel("Upload a PDF").check();
   await page.getByLabel("PDF file").setInputFiles(`${FIX}outline.pdf`);
-  await page.getByLabel("Write cards from this source with AI").uncheck({ timeout: 1500 }).catch(() => {});
-  await page.getByRole("button", { name: "Add source" }).click();
-  await page.waitForURL(/\/sources\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: "Save source and continue" }).click();
+  await page.waitForURL(/\/generate\?sourceId=/);
+  const pdfId = new URL(page.url()).searchParams.get("sourceId");
+  await page.goto(`${BASE}/sources/${pdfId}`);
   await page.getByRole("heading", { name: "outline" }).waitFor();
   check("PDF imported: 6 pages shown", await page.getByText(/PDF, 6 pages/).first().isVisible());
-  await page.getByLabel("What to read").selectOption("section");
+  await page.goto(`${BASE}/generate?sourceId=${pdfId}`);
+  await page.getByLabel("Part of the source").locator('option[value="section"]').waitFor();
+  await page.getByLabel("Part of the source").selectOption("section");
+  await page.getByRole("option", { name: /Chapter 3/ }).waitFor();
   const secs = await page.getByLabel("Section").locator("option").allTextContents();
   check("PDF bookmarks offered as sections with page ranges", secs.some((o) => o.includes("Chapter 3") && o.includes("p. 4–6")), secs.join(" | "));
   await page.getByLabel("Section").selectOption({ label: secs.find((o) => o.includes("Chapter 3")) });
-  await page.getByRole("button", { name: "Generate cards" }).click();
-  await page.getByText("1 draft created from 1 suggestion.").waitFor();
-  await page.getByTestId("draft").getByText(/\(page 5\)/).waitFor();
+  await page.getByRole("button", { name: "Generate cards for review" }).click();
+  await page.getByText("1 of 6 requested cards created from 1 suggestion.").waitFor();
+  await page.getByRole("link", { name: "Review 1 draft" }).click();
+  await page.getByTestId("review-draft").getByText(/page 5/).waitFor();
   check("PDF draft shows its page", true);
   await shot("src-2-pdf");
 
@@ -131,17 +140,16 @@ try {
   await page.goto(`${BASE}/sources/new`);
   await page.getByLabel("Upload a PDF").check();
   await page.getByLabel("PDF file").setInputFiles(`${FIX}scanned.pdf`);
-  await page.getByLabel("Write cards from this source with AI").uncheck({ timeout: 1500 }).catch(() => {});
-  await page.getByRole("button", { name: "Add source" }).click();
-  await page.waitForURL(/\/sources\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: "Save source and continue" }).click();
+  await page.waitForURL(/\/generate\?sourceId=/);
   await page.getByText(/scanned or image-only PDF/).waitFor();
-  check("scanned PDF is kept as failed with a clear reason and cannot generate", (await page.getByRole("button", { name: "Generate cards" }).count()) === 0);
+  check("scanned PDF is kept as failed with a clear reason and cannot generate", await page.getByRole("button", { name: "Generate cards for review" }).isDisabled());
   await shot("src-3-failed");
 
   // 4. AI error: nothing created, honest message
   await addText("Rate limited", "TRIGGER_429 " + "This passage is long enough to be read by the generator. ".repeat(3));
   const draftsBefore = (await db.query("SELECT count(*)::int n FROM cards")).rows[0].n;
-  await page.getByRole("button", { name: "Generate cards" }).click();
+  await page.getByRole("button", { name: "Generate cards for review" }).click();
   await page.getByText(/rate limit reached/).first().waitFor();
   check("provider rate limit is reported to the learner", true);
   const draftsAfter = (await db.query("SELECT count(*)::int n FROM cards")).rows[0].n;

@@ -62,9 +62,9 @@ try {
   check("new deck is ready to generate cards from a source", await page.getByRole("button", { name: "Start studying" }).isDisabled());
 
   await page.getByLabel("Source").selectOption({ label: "Cloud notes" });
-  await page.getByRole("button", { name: "Use source" }).click();
-  await page.waitForURL(new RegExp(`/sources/${source.id}\\?deckId=`));
-  check("choosing a source carries the target deck into generation", await page.getByLabel("Put generated cards in").inputValue() !== "new");
+  await page.getByRole("button", { name: "Continue to generation" }).click();
+  await page.waitForURL(new RegExp(`/generate\\?sourceId=${source.id}&deckId=`));
+  check("choosing a source carries the target deck into shared generation", await page.getByLabel("Deck for these cards").inputValue() !== "new");
   await page.setViewportSize({ width: 375, height: 800 });
   check("source generation view has no horizontal scroll on a phone", await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
   await shot("lib-2-phone");

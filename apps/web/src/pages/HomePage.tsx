@@ -14,12 +14,12 @@ function StartHere() {
       <div className="home-card__kicker">First time here</div>
       <h2>Start here</h2>
       <ol className="steps">
-        <li><strong><Link to="/sources/new">Make a deck</Link></strong>: paste text or upload a PDF with selectable text.</li>
-        <li><strong>Make cards</strong>: pick the part to read and generate draft cards. They quote the passage they came from.</li>
-        <li><strong><Link to="/review">Review the drafts</Link></strong>: edit, approve and put them in a deck. Nothing is studied until you approve it.</li>
+        <li><strong><Link to="/sources/new">Add source material</Link></strong>: paste text or upload a PDF with selectable text.</li>
+        <li><strong>Generate cards</strong>: choose a deck, part of the source, card style, and total card limit.</li>
+        <li><strong><Link to="/review">Review the drafts</Link></strong>: check the quoted passage, edit, then approve. Nothing is studied until you approve it.</li>
         <li><strong>Study</strong> the deck, then come back when cards are due.</li>
       </ol>
-      <p className="wl-muted">Prefer to write your own cards? Create a deck in the <Link to="/library">Library</Link> and add cards by hand.</p>
+      <p className="wl-muted">You can add more cards to any deck later by choosing a source from that deck.</p>
     </Card>
   );
 }

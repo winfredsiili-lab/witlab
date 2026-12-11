@@ -115,7 +115,7 @@ export function DeckPage() {
 
       <Card>
         <h2>Generate more cards</h2>
-        <p className="wl-muted">Choose a source and add its new cards directly to this deck.</p>
+        <p className="wl-muted">Choose a source and add new drafts to this deck. You’ll review them before they can be studied.</p>
         {sources.error && <ErrorMessage>{sources.error}</ErrorMessage>}
         <div className="row">
           <Select label="Source" value={sourceId} onChange={(e) => setSourceId(e.target.value)}>
@@ -126,9 +126,9 @@ export function DeckPage() {
           </Select>
           <Button
             disabled={!sourceId}
-            onClick={() => navigate(`/sources/${sourceId}?deckId=${deckId}`)}
+            onClick={() => navigate(`/generate?sourceId=${sourceId}&deckId=${deckId}`)}
           >
-            Use source
+            Continue to generation
           </Button>
           <Link to={`/sources/new?deckId=${deckId}`}>Add a new source</Link>
         </div>

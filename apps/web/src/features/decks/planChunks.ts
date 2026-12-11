@@ -1,7 +1,7 @@
 import type { GenerationScope } from "@witlab/contracts";
 import { GENERATION_MAX_SCOPE_CHARS } from "@witlab/contracts";
 
-const TARGET = GENERATION_MAX_SCOPE_CHARS - 1500; // headroom below the server limit
+export const GENERATION_CHUNK_TARGET_CHARS = GENERATION_MAX_SCOPE_CHARS - 1500;
 export const MAX_CHUNKS = 4;
 
 /** Picks up to `max` items spread evenly across the list, so a long source is sampled from start to end. */
@@ -15,21 +15,28 @@ export function planChunks(contentLength: number, pageLengths: number[] | null):
   if (contentLength <= GENERATION_MAX_SCOPE_CHARS) return [{ type: "all" }];
   if (pageLengths) {
     const ranges: GenerationScope[] = [];
-    let start = 0;
+    let start: number | null = null;
     let size = 0;
+    const flush = (end: number) => {
+      if (size > 0 && start !== null) ranges.push({ type: "pages", pageStart: start + 1, pageEnd: end });
+      start = null;
+      size = 0;
+    };
     pageLengths.forEach((len, i) => {
-      if (len > TARGET) return; // a single oversized page cannot be read in one request; skip it
-      if (size + len > TARGET && size > 0) {
-        ranges.push({ type: "pages", pageStart: start + 1, pageEnd: i });
-        size = 0;
+      if (len > GENERATION_CHUNK_TARGET_CHARS) {
+        flush(i);
+        return;
       }
+      if (size + len > GENERATION_CHUNK_TARGET_CHARS) flush(i);
       if (size === 0) start = i;
       size += len;
-      if (i === pageLengths.length - 1 && size > 0) ranges.push({ type: "pages", pageStart: start + 1, pageEnd: i + 1 });
     });
+    flush(pageLengths.length);
     return spread(ranges, MAX_CHUNKS);
   }
   const windows: GenerationScope[] = [];
-  for (let s = 0; s < contentLength; s += TARGET) windows.push({ type: "chars", charStart: s, charEnd: Math.min(s + TARGET, contentLength) });
+  for (let s = 0; s < contentLength; s += GENERATION_CHUNK_TARGET_CHARS) {
+    windows.push({ type: "chars", charStart: s, charEnd: Math.min(s + GENERATION_CHUNK_TARGET_CHARS, contentLength) });
+  }
   return spread(windows, MAX_CHUNKS);
 }

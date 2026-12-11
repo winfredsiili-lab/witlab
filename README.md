@@ -8,16 +8,17 @@ Current state: **Batches 1 to 7 complete**: all five study modes (Recall, Explai
 
 Open http://localhost:5173 to see the Welcome page. Select **Get started** to create an account or **Sign in** if you already have one. After signing in, the dashboard is available from **Home** in the app navigation; the WitLab logo returns to the Welcome page.
 
-1. **Library**: create a deck.
-2. In the deck, **create cards** (term/definition, short answer, multiple choice, or number).
-3. **Start studying.** Answer each card, read the feedback, continue. Incorrect answers come back in about 10 minutes; correct ones return after 1 day, then 6, then longer.
-4. **Home** shows how many cards are due for review.
+1. **Add source material** from Create, or choose a saved source from a deck.
+2. **Generate cards**: choose a destination deck, source section or range, card style, and total limit.
+3. **Review drafts** against their quoted passages, edit if needed, then approve them into their intended deck.
+4. **Study** approved cards. Incorrect answers come back in about 10 minutes; correct ones return after 1 day, then 6, then longer.
+5. **Home** shows how many cards are due for review.
 
 ### Making cards from a source
 
-1. **Library > Make a deck from a source** (or Home > Make a deck): paste text, or upload a PDF (up to 15 MB and 300 pages, with selectable text; scanned PDFs are rejected with an explanation because OCR is not supported).
-2. On the source page choose what to read (whole source, a section, or a page/character range; at most 12,000 characters per request) and press **Generate cards**. This needs an AI key (see below); without one the button reports that generation is not set up.
-3. Generated cards are **drafts**, each with the passage it came from. Open **Library > To review** to check them against the quote, edit, and approve or reject one or many. By default approved cards go into a deck named after their source (created if needed), so they can always be studied. On the **Make a deck** page you can tick **Skip review** to put the AI cards straight into the deck: they stay marked as AI-made, and the default is to review.
+1. Choose **Create > Add source material** to paste text or upload a PDF (up to 15 MB and 300 pages, with selectable text; scanned PDFs are rejected with an explanation because OCR is not supported).
+2. In the shared **Generate cards** flow choose a deck, source section or page/character range, card style, and total card limit. Very long sources are sampled across up to four bounded parts, without exceeding that total. This needs an AI key (see below); without one, saved sources remain available in the Library.
+3. Generated cards are **drafts**, each with the passage it came from and its intended deck. Open **Library > To review** to check them against the quote, edit, and approve or reject one or many. Review is required before cards can be studied. If a part fails, successful drafts are kept and the failed parts are reported.
 4. **Library > Read through** lets you read approved cards (search, filter by deck, reveal answers, card by card) without being tested; nothing is recorded.
 5. Any card can be edited from the Library (all types). Changing the question, answer, choices or criteria makes a new version; your history and schedule are kept.
 
@@ -130,7 +131,7 @@ npm run e2e:learner   # dashboard, settings, mode picker, resume, progress evide
 npm run e2e:written   # AI-judged written answers: failure keeps your text and records nothing, clarification, partial/correct, usage (stub AI)
 npm run e2e:auth      # real sign-in, sign-out, password change, account deletion (AUTH_MODE=password)
 npm run e2e:editing   # edit approved cards of every type (AUTH_MODE=dev-stub)
-npm run e2e:makedeck  # one-step Make a deck, automatic deck, read-through (needs the AI stub env)
+npm run e2e:makedeck  # shared review-first generation, automatic deck, read-through (needs the AI stub env)
 npm run e2e:library   # approved cards in no deck: find, read, add to a deck, study (no AI needed)
 ```
 
